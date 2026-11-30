@@ -155,6 +155,8 @@ class Command(BaseCommand):
         for instance in queryset.iterator():
             if instance.appeal_code in SKIP_APPEAL_CODES:
                 continue
+            if get_final_report_operation_end_date(instance) is None:
+                continue
             if is_latest_operational_update_loan(instance):
                 continue
             if self.should_skip_for_overdue_escalation(instance, today):
@@ -183,6 +185,8 @@ class Command(BaseCommand):
             if instance.final_report_recurring_overdue_alert_sent_at and (
                 instance.final_report_recurring_overdue_alert_sent_at.date() == today
             ):
+                continue
+            if get_final_report_operation_end_date(instance) is None:
                 continue
 
             due_date = instance.final_report_due_date
