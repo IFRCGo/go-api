@@ -2,7 +2,7 @@ apiVersion: v2
 name: ifrcgo-helm
 description: "Helm Chart to deploy the IFRC GO API"
 type: application
-version: 2.0.0-SET-BY-CICD  # managed by release.sh
+version: 2.0.1-SET-BY-CICD  # managed by release.sh
 sources:
   - https://github.com/IFRCGo/go-api
 

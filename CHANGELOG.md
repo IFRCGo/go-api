@@ -1,5 +1,16 @@
 # Changelog
 
+## [v2.0.1](https://github.com/IFRCGo/go-api/compare/v2.0.0..v2.0.1) - 2026-11-30
+### Changes:
+
+#### Dref
+
+- Only use APPROVED status Dref-s for Final Report alerting - ([01d9638](https://github.com/IFRCGo/go-api/commit/01d963883c1bc3f03982940eaca4fb20dcd0d615))
+
+### 🍻 Pull Requests (1)
+- (#2909) [Dref: skip DRAFT/FAILED statuses Dref-s for Final Report alerting](https://github.com/IFRCGo/go-api/pull/2909)
+
+
 ## [v2.0.0](https://github.com/IFRCGo/go-api/compare/1.1.509..v2.0.0) - 2026-11-30
 ### Changes:
 
