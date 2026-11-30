@@ -36,7 +36,9 @@ from dref.utils import (
 
 class DrefFinalReportDueDateTest(TestCase):
     def setUp(self):
-        self.dref = DrefFactory.create(appeal_code="MDRXX001", end_date=date(2026, 1, 31))
+        # Not Draft, so these tests' fallback-to-end_date scenarios (no approved Operational Update)
+        # aren't affected by the Draft-skip behavior covered separately below.
+        self.dref = DrefFactory.create(appeal_code="MDRXX001", end_date=date(2026, 1, 31), status=Dref.Status.APPROVED)
 
     def _create_update(self, **kwargs):
         kwargs.setdefault("dref", self.dref)
@@ -149,21 +151,49 @@ class DrefFinalReportDueDateTest(TestCase):
 
     def test_due_date_computed_on_save(self):
         today = timezone.now().date()
-        dref = DrefFactory.create(end_date=today)
+        dref = DrefFactory.create(end_date=today, status=Dref.Status.APPROVED)
         self.assertEqual(dref.final_report_due_date, today + relativedelta(months=DREF_FINAL_REPORT_DUE_MONTHS))
 
     def test_due_date_is_none_without_end_date(self):
-        dref = DrefFactory.create(end_date=None)
+        dref = DrefFactory.create(end_date=None, status=Dref.Status.APPROVED)
         self.assertIsNone(dref.final_report_due_date)
 
     def test_due_date_recomputed_when_end_date_changes(self):
         today = timezone.now().date()
-        dref = DrefFactory.create(end_date=today)
+        dref = DrefFactory.create(end_date=today, status=Dref.Status.APPROVED)
         dref.end_date = today + timedelta(days=10)
         dref.save()
         self.assertEqual(
             dref.final_report_due_date, today + timedelta(days=10) + relativedelta(months=DREF_FINAL_REPORT_DUE_MONTHS)
         )
+
+    def test_due_date_is_none_for_non_approved_dref_without_approved_update(self):
+        # An application that hasn't been Approved yet isn't a real operation yet, so its own
+        # end_date must not be used as a fallback while no Operational Update has been approved for it.
+        today = timezone.now().date()
+        for status in (Dref.Status.DRAFT, Dref.Status.FINALIZING, Dref.Status.FINALIZED, Dref.Status.FAILED):
+            with self.subTest(status=status):
+                dref = DrefFactory.create(end_date=today, status=status)
+                self.assertIsNone(dref.final_report_due_date)
+
+    def test_due_date_uses_end_date_for_non_approved_dref_with_approved_update_lacking_end_date(self):
+        # The not-Approved skip only applies when there's no approved Operational Update at all; once
+        # one exists (even if it doesn't itself override the end date), the application's end_date is
+        # still a valid fallback, regardless of the application's own status.
+        for index, status in enumerate((Dref.Status.DRAFT, Dref.Status.FINALIZING, Dref.Status.FINALIZED, Dref.Status.FAILED)):
+            with self.subTest(status=status):
+                dref = DrefFactory.create(appeal_code=f"MDRXXNA{index}", end_date=date(2026, 1, 31), status=status)
+                DrefOperationalUpdateFactory.create(
+                    dref=dref,
+                    appeal_code=dref.appeal_code,
+                    status=Dref.Status.APPROVED,
+                    date_of_approval=date(2026, 2, 1),
+                    new_operational_end_date=None,
+                )
+                dref.refresh_from_db()
+                self.assertEqual(
+                    dref.final_report_due_date, date(2026, 1, 31) + relativedelta(months=DREF_FINAL_REPORT_DUE_MONTHS)
+                )
 
 
 class DrefFinalReportAlertTasksTest(TestCase):
@@ -171,6 +201,7 @@ class DrefFinalReportAlertTasksTest(TestCase):
         self.dref = DrefFactory.create(
             appeal_code="MDRXX001",
             end_date=timezone.now().date(),
+            status=Dref.Status.APPROVED,
             ifrc_appeal_manager_email="appeal.manager@example.com",
             ifrc_project_manager_email="project.manager@example.com",
             national_society_contact_email="ns.contact@example.com",
@@ -238,6 +269,10 @@ class DrefFinalReportAlertCommandTest(TestCase):
 
     def _create_dref(self, **kwargs):
         kwargs.setdefault("type_of_dref", Dref.DrefType.RESPONSE)
+        # Not Draft by default, so these Drefs' own end_date is a usable fallback (see
+        # get_final_report_operation_end_date) unless a test overrides status to specifically
+        # exercise the Draft-skip behavior.
+        kwargs.setdefault("status", Dref.Status.APPROVED)
         return DrefFactory.create(**kwargs)
 
     def test_alerts_wait_for_approved_operational_extension(
@@ -632,6 +667,93 @@ class DrefFinalReportAlertCommandTest(TestCase):
         self, mock_implementation_end, mock_reminder, mock_overdue, mock_recurring
     ):
         dref = self._create_dref(appeal_code="MDRXX001", end_date=self.today)
+
+        call_command("dref_final_report_alert")
+
+        mock_implementation_end.assert_called_once_with(dref.id)
+
+    def test_non_approved_dref_without_approved_update_gets_no_alerts(
+        self, mock_implementation_end, mock_reminder, mock_overdue, mock_recurring
+    ):
+        # An application that hasn't been Approved yet, with no approved Operational Update, isn't a
+        # real operation yet; its own (possibly deeply overdue) end_date must not drive any final
+        # report alert, regardless of which non-Approved status it's in.
+        for status in (Dref.Status.DRAFT, Dref.Status.FINALIZING, Dref.Status.FINALIZED, Dref.Status.FAILED):
+            with self.subTest(status=status):
+                self._create_dref(
+                    appeal_code="MDRXX001",
+                    end_date=self.today - relativedelta(months=self.RECURRING_DUE_MONTHS_AGO),
+                    status=status,
+                )
+
+                call_command("dref_final_report_alert")
+
+                mock_implementation_end.assert_not_called()
+                mock_reminder.assert_not_called()
+                mock_overdue.assert_not_called()
+                mock_recurring.assert_not_called()
+
+    def test_draft_dref_with_approved_operational_update_still_gets_alerts(
+        self, mock_implementation_end, mock_reminder, mock_overdue, mock_recurring
+    ):
+        # The not-Approved skip only applies when there's no approved Operational Update at all; once
+        # one is approved, alerts resume even though the application itself remains Draft.
+        dref = self._create_dref(appeal_code="MDRXX001", end_date=self.today, status=Dref.Status.DRAFT)
+        DrefOperationalUpdateFactory.create(
+            dref=dref,
+            appeal_code=dref.appeal_code,
+            status=Dref.Status.APPROVED,
+            date_of_approval=self.today,
+            new_operational_end_date=self.today,
+        )
+
+        call_command("dref_final_report_alert")
+
+        mock_implementation_end.assert_called_once_with(dref.id)
+
+    def test_finalizing_dref_with_approved_operational_update_still_gets_alerts(
+        self, mock_implementation_end, mock_reminder, mock_overdue, mock_recurring
+    ):
+        dref = self._create_dref(appeal_code="MDRXX001", end_date=self.today, status=Dref.Status.FINALIZING)
+        DrefOperationalUpdateFactory.create(
+            dref=dref,
+            appeal_code=dref.appeal_code,
+            status=Dref.Status.APPROVED,
+            date_of_approval=self.today,
+            new_operational_end_date=self.today,
+        )
+
+        call_command("dref_final_report_alert")
+
+        mock_implementation_end.assert_called_once_with(dref.id)
+
+    def test_finalized_dref_with_approved_operational_update_still_gets_alerts(
+        self, mock_implementation_end, mock_reminder, mock_overdue, mock_recurring
+    ):
+        dref = self._create_dref(appeal_code="MDRXX001", end_date=self.today, status=Dref.Status.FINALIZED)
+        DrefOperationalUpdateFactory.create(
+            dref=dref,
+            appeal_code=dref.appeal_code,
+            status=Dref.Status.APPROVED,
+            date_of_approval=self.today,
+            new_operational_end_date=self.today,
+        )
+
+        call_command("dref_final_report_alert")
+
+        mock_implementation_end.assert_called_once_with(dref.id)
+
+    def test_failed_dref_with_approved_operational_update_still_gets_alerts(
+        self, mock_implementation_end, mock_reminder, mock_overdue, mock_recurring
+    ):
+        dref = self._create_dref(appeal_code="MDRXX001", end_date=self.today, status=Dref.Status.FAILED)
+        DrefOperationalUpdateFactory.create(
+            dref=dref,
+            appeal_code=dref.appeal_code,
+            status=Dref.Status.APPROVED,
+            date_of_approval=self.today,
+            new_operational_end_date=self.today,
+        )
 
         call_command("dref_final_report_alert")
 

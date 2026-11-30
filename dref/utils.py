@@ -80,10 +80,19 @@ def is_latest_operational_update_loan(dref: Dref) -> bool:
 
 
 def get_final_report_operation_end_date(dref: Dref):
-    """Use the latest approved update's end date, falling back to the application."""
+    """Use the latest approved update's end date, falling back to the application.
+
+    The application's own end_date is only used as a fallback once there's an actual approved
+    Operational Update for it, or once the application itself has been Approved. An application
+    that hasn't been Approved yet (Draft, Finalizing, Finalized or Failed) with no approved
+    Operational Update isn't a real operation yet, so it has no meaningful operation end date, and
+    no final report alert should ever be derived from it.
+    """
     latest_operational_update = get_latest_approved_operational_update(dref)
     if latest_operational_update and latest_operational_update.new_operational_end_date:
         return latest_operational_update.new_operational_end_date
+    if latest_operational_update is None and dref.status != Dref.Status.APPROVED:
+        return None
     return dref.end_date
 
 
