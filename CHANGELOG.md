@@ -1,0 +1,66 @@
+# Changelog
+
+## [v2.0.0](https://github.com/IFRCGo/go-api/compare/1.1.509..v2.0.0) - 2026-11-30
+### Changes:
+
+#### 🚀  Features
+
+- *(api)* Include external source fields in auto generated event from field report - ([b955674](https://github.com/IFRCGo/go-api/commit/b955674edf129ec650716e73608f1c27a3fdb660))
+- *(per-dashboard)* Trim the dashboard data and describe it in the schema - ([2eaf2f0](https://github.com/IFRCGo/go-api/commit/2eaf2f0d6ededef6a7e92385c112bda79ec68f67))
+- *(sentry)* Auto-create cron monitors from cronjob commands - ([59327c0](https://github.com/IFRCGo/go-api/commit/59327c0d14b488526b92c9f96bceefa772730c06))
+- *(sentry)* Add sentry_cron_monitor helper with monitor config - ([e47623b](https://github.com/IFRCGo/go-api/commit/e47623b78a66191a6d5f6a3bb5835826c319ab45))
+
+#### 🐛 Bug Fixes
+
+- *(api)* Avoid long-running transaction in sync_molnix - ([c8e9061](https://github.com/IFRCGo/go-api/commit/c8e9061a0a8de64c123c6354b5780e54b582f8e2))
+- *(databank)* Monitor ingest_acaps handle instead of load_country - ([674e1e3](https://github.com/IFRCGo/go-api/commit/674e1e3e0ae7b7271e5c22115141ec17a08a28ff))
+- *(dref)* Sync nested item language on update - ([57d21c6](https://github.com/IFRCGo/go-api/commit/57d21c6fa7e2780582f29105d998ab07269da25e))
+- *(notifications)* Handle surge alerts without an event - ([e34d785](https://github.com/IFRCGo/go-api/commit/e34d78504276fa4e301e2389f55222dc9c375968))
+- *(per-dashboard)* Cache the dashboard data on the live API - ([0f1343e](https://github.com/IFRCGo/go-api/commit/0f1343e3cb8e1dfb094cc3513e14eedb7d38731e))
+- *(reversion)* Filter global log lookup by db to use index - ([3952316](https://github.com/IFRCGo/go-api/commit/39523167f5920baf304789c32eaa10573ceecc6c))
+
+#### 🚜 Refactor
+
+- *(sentry)* Define cron monitor config in SentryMonitor - ([7f19fb6](https://github.com/IFRCGo/go-api/commit/7f19fb6337fa6061a2a2aa3e9c7e49302e8f3920))
+
+#### 📚 Documentation
+
+- *(sentry)* Cron monitors are auto-created on check-in - ([7924524](https://github.com/IFRCGo/go-api/commit/7924524304aed3c2bffae1a8d951e0d405d2744b))
+- Document release, hotfix and rollback process - ([cc40b31](https://github.com/IFRCGo/go-api/commit/cc40b3149ddf7761039c40382f9d7ebbd1f1c0ec))
+
+#### 🧪 Testing
+
+- *(sentry)* Cover monitor config and assert every cronjob is monitored - ([487e4d7](https://github.com/IFRCGo/go-api/commit/487e4d782ba1a60e9e9342dfaa63a3c2cd0100ed))
+
+#### ⚙️ Miscellaneous Tasks
+
+- *(changelog)* Move hand-written changelog to CHANGELOG-legacy.md - ([84d51fa](https://github.com/IFRCGo/go-api/commit/84d51fa56b9e4c78be551dcc5293be07489b1463))
+- *(ci)* Drop master and temporary banjo-stack publish triggers - ([bda4f91](https://github.com/IFRCGo/go-api/commit/bda4f91cb858840afe0be987358374774d68e8c0))
+- *(dref)* Update DREF budget template to 2027.01.2 version - ([df2d47b](https://github.com/IFRCGo/go-api/commit/df2d47b025942653258d163512b934a8493bd381))
+- *(eap)* Update EAP budget template to 2027.01.2 version - ([df263c4](https://github.com/IFRCGo/go-api/commit/df263c435a964d75eaa5fe371536e4e26ae5d2aa))
+- *(fugit)* Bump to v0.3.1 for release tag listing fix - ([359105c](https://github.com/IFRCGo/go-api/commit/359105cb8a98c1b3af280b4e7dfd278ef641a8dd))
+- *(release)* Start generated changelog after legacy and link it in footer - ([a8e18c4](https://github.com/IFRCGo/go-api/commit/a8e18c4c3c82e028f9b8bf5e05b755fe3fb10a22))
+
+### 🍻 Pull Requests (16)
+- (#2760) [Add external source fields in event ](https://github.com/IFRCGo/go-api/pull/2760)
+- (#2893) [Add PotentialFunding ingestion and exposure on Appeal/AppealHistory](https://github.com/IFRCGo/go-api/pull/2893)
+- (#2895) [Chore(deps): bump soupsieve from 2.9.2 to 4.0](https://github.com/IFRCGo/go-api/pull/2895)
+- (#2896) [Chore(deps): bump dnspython from 2.9.0 to 2.9.2](https://github.com/IFRCGo/go-api/pull/2896)
+- (#2897) [Chore(release): set up versioned releases and generated changelog](https://github.com/IFRCGo/go-api/pull/2897)
+- (#2898) [Chore: update DREF and EAP budget templates to 2027.01.2](https://github.com/IFRCGo/go-api/pull/2898)
+- (#2899) [Chore(deps): bump svglib from 2.2.0 to 2.3.1](https://github.com/IFRCGo/go-api/pull/2899)
+- (#2900) [Fix(api): avoid long-running transaction in sync_molnix](https://github.com/IFRCGo/go-api/pull/2900)
+- (#2901) [  feat(sentry): auto-create cron monitors on check-in](https://github.com/IFRCGo/go-api/pull/2901)
+- (#2902) [Fix DREF Final Report Alert due dates based on Status](https://github.com/IFRCGo/go-api/pull/2902)
+- (#2903) [Add appeal_code exception list to DREF Final Report Alert](https://github.com/IFRCGo/go-api/pull/2903)
+- (#2904) [Fix(reversion): filter global log lookup by db to use index](https://github.com/IFRCGo/go-api/pull/2904)
+- (#2905) [Fix(dref): sync nested item language on update](https://github.com/IFRCGo/go-api/pull/2905)
+- (#2906) [DREF Alert except Loan, and 12 months cutoff](https://github.com/IFRCGo/go-api/pull/2906)
+- (#2907) [DREF Final Report Alerts: notification template changes](https://github.com/IFRCGo/go-api/pull/2907)
+- (#2908) [Schedule dref_final_report_alert to later](https://github.com/IFRCGo/go-api/pull/2908)
+
+
+
+## Older releases
+
+For changes before the git-cliff generated changelog (releases up to `1.1.509` and its "Unreleased" section), see [CHANGELOG-legacy.md](./CHANGELOG-legacy.md).
