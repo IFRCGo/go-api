@@ -295,6 +295,9 @@ class Command(BaseCommand):
                     sendMe = sendMe + " (" + country + ")"
             return sendMe
         elif rtype == RecordType.SURGE_ALERT:
+            name = record.operation if record.operation_en else self.get_surge_alert_name(record)
+            if not (record.start and record.end):
+                return f"{name}, starting on {record.start.date()}" if record.start else name
             duration = (record.end - record.start).days
             if duration > 29:
                 durationMonth = (record.end - record.start).days // 30

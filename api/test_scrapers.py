@@ -1,3 +1,4 @@
+import datetime
 import time
 
 from django.contrib.auth.models import User
@@ -269,3 +270,13 @@ class SurgeAlertNotificationContentTest(TestCase):
 
         self.assertEqual(self.notify.get_record_content(alert, RecordType.SURGE_ALERT), "Floods – Kenya")
         self.assertEqual(self.notify.get_surge_alert_label(alert, ", "), "Floods, Kenya")
+
+    def test_alert_title_without_dates(self):
+        alert = SurgeAlert(operation="Kenya Floods", country=self.country, start=None, end=None)
+        self.assertEqual(self.notify.get_record_title(alert, RecordType.SURGE_ALERT), "Kenya Floods")
+
+        alert.start = datetime.datetime(2026, 11, 27, tzinfo=datetime.timezone.utc)
+        self.assertEqual(
+            self.notify.get_record_title(alert, RecordType.SURGE_ALERT),
+            "Kenya Floods, starting on 2026-11-27",
+        )
