@@ -550,7 +550,11 @@ class DrefSerializer(NestedUpdateMixin, NestedCreateMixin, ModelSerializer):
             proposed_actions = data.get("proposed_action", [])
             hazard_date = data.get("hazard_date")
 
-            if hazard_date and hazard_date < timezone.now().date():
+            if (
+                hazard_date
+                and hazard_date < timezone.now().date()
+                and (not self.instance or hazard_date != self.instance.hazard_date)
+            ):
                 raise serializers.ValidationError({"hazard_date": gettext("Hazard date can't be in the past for Imminent DREF")})
             if not proposed_actions:
                 raise serializers.ValidationError(

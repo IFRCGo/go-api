@@ -2351,6 +2351,24 @@ class DrefTestCase(APITestCase):
         self.assert_400(response)
         self.assertIn("hazard_date", response.data["errors"])
 
+        stale_dref = Dref.objects.latest("id")
+        stale_date = datetime.now().date() - timedelta(days=5)
+        Dref.objects.filter(id=stale_dref.id).update(hazard_date=stale_date)
+        stale_url = f"/api/v2/dref/{stale_dref.id}/"
+        response = self.client.patch(
+            stale_url,
+            {**data, "modified_at": datetime.now(), "hazard_date": stale_date.isoformat()},
+            format="json",
+        )
+        self.assert_200(response)
+        response = self.client.patch(
+            stale_url,
+            {**data, "modified_at": datetime.now(), "hazard_date": past_date},
+            format="json",
+        )
+        self.assert_400(response)
+        self.assertIn("hazard_date", response.data["errors"])
+
         # Checking for surge personnel deployed
         data["is_surge_personnel_deployed"] = True
         data["surge_deployment_cost"] = 10000
