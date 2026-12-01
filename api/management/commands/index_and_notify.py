@@ -1107,14 +1107,14 @@ class Command(BaseCommand):
         logger.info("Indexing %s new appeals" % new_appeals.count())
         self.index_records(new_appeals)
         logger.info("Indexing %s new events" % new_events.count())
-        self.index_records(all_new_events)
+        self.index_records(all_new_events.filter(parent_event__isnull=True))
 
         logger.info("Indexing %s updated field reports" % updated_reports.count())
         self.index_records(updated_reports, to_create=False)
         logger.info("Indexing %s updated appeals" % updated_appeals.count())
         self.index_records(updated_appeals, to_create=False)
         logger.info("Indexing %s updated events" % updated_events.count())
-        self.index_records(updated_events, to_create=False)
+        self.index_records(updated_events.filter(parent_event__isnull=True), to_create=False)
 
         # CronJob feedback of smtp server working is in: notifications/notification.py
         having_ingest_issue = CronJob.objects.filter(cond1 & condE)
