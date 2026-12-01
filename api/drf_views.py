@@ -873,7 +873,7 @@ class EventViewset(ReadOnlyVisibilityViewset):
             except Exception:
                 raise Http404
         elif kwargs["slug"]:
-            instance = Event.objects.filter(slug=kwargs["slug"]).first()
+            instance = super().get_queryset().filter(slug__iexact=kwargs["slug"]).first()
             # instance = Event.get_for(request.user).filter(slug=kwargs['slug']).first()
             if not instance:
                 raise Http404
