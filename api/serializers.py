@@ -50,6 +50,7 @@ from .models import (
     CountryDirectory,
     CountryICRCPresence,
     CountryKeyDocument,
+    CountryKeyFigure,
     CountryLink,
     CountryOfFieldReportToReview,
     CountryOrganizationalCapacity,
@@ -465,6 +466,19 @@ class MiniDistrictGeoSerializer(GeoSerializerMixin, ModelSerializer):
             "nuts3",
             "emma_id",
             "fips_code",
+        )
+
+
+class CountryKeyFigureModelSerializer(ModelSerializer):
+    class Meta:
+        model = CountryKeyFigure
+        fields = (
+            "country",
+            "figure",
+            "deck",
+            "source",
+            "visibility",
+            "id",
         )
 
 

@@ -391,6 +391,18 @@ class AuthTokenTest(APITestCase):
         self.assertIsNotNone(response.get("expires"))
 
 
+class CountryKeyFigureApiTest(APITestCase):
+
+    def test_country_key_figure_list(self):
+        country = CountryFactory()
+        models.CountryKeyFigure.objects.create(
+            country=country, figure="10", deck="deck", source="source", visibility=VisibilityChoices.PUBLIC
+        )
+        resp = self.client.get("/api/v2/country_key_figure/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["results"][0]["country"], country.id)
+
+
 class EventApiTest(APITestCase):
 
     def test_event_featured_document_api(self):
