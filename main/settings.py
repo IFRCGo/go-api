@@ -76,6 +76,8 @@ env = environ.Env(
     EMAIL_PORT=(str, None),
     EMAIL_USER=(str, None),
     EMAIL_USER_DREF=(str, None),
+    # Comma-separated BCC recipients of DREF Final Report alert emails.
+    EMAIL_BCC_DREF=(str, ""),
     EMAIL_PASS=(str, None),
     DEBUG_EMAIL=(bool, False),  # This was 0/1 before
     # TEST_EMAILS=(list, ['im@ifrc.org']), # maybe later
@@ -645,6 +647,7 @@ EMAIL_HOST = env("EMAIL_HOST")
 EMAIL_PORT = env("EMAIL_PORT")
 EMAIL_USER = env("EMAIL_USER")
 EMAIL_USER_DREF = env("EMAIL_USER_DREF")
+EMAIL_BCC_DREF = env("EMAIL_BCC_DREF")
 EMAIL_PASS = env("EMAIL_PASS")
 DEBUG_EMAIL = env("DEBUG_EMAIL")
 # TEST_EMAILS = env('TEST_EMAILS') # maybe later
