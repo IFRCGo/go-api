@@ -1,5 +1,28 @@
 # Changelog
 
+## [v2.0.2](https://github.com/IFRCGo/go-api/compare/v2.0.1..v2.0.2) - 2026-12-01
+### Changes:
+
+#### 🚀  Features
+
+- *(dref)* Hide expenditure related fields from final report - ([0983a15](https://github.com/IFRCGo/go-api/commit/0983a15d2a84c3dc3ff94a06f8d3ed228a4db26a))
+
+#### 🐛 Bug Fixes
+
+- *(dref)* Alert recipients should see each other, no bcc - ([6bee7ef](https://github.com/IFRCGo/go-api/commit/6bee7ef81902eb66b1f758783124c2c4e5aab671))
+- *(dref)* Only reject past hazard date when it changes - ([9e4ca25](https://github.com/IFRCGo/go-api/commit/9e4ca25a7ae46229662f36731918c6fa4471aac6))
+- *(dref)* Validate negative numbers, emails and required fields - ([c0b8b3d](https://github.com/IFRCGo/go-api/commit/c0b8b3de02c5025a0fd09a7b2b94eaeb2a5b09ec))
+
+#### ⚙️ Miscellaneous Tasks
+
+- *(dref)* Update error message for sub-total-budget proposed actions - ([70f8e36](https://github.com/IFRCGo/go-api/commit/70f8e3627a70ecc7538a3f3af8f53e1e1ccf0902))
+- *(fugit)* Restore submodule to v0.3.1 - ([ac3dd9c](https://github.com/IFRCGo/go-api/commit/ac3dd9c7c99ec1c220c6a45df386f9d50063c073))
+
+### 🍻 Pull Requests (2)
+- (#2835) [Feature/remove expenditure final report](https://github.com/IFRCGo/go-api/pull/2835)
+- (#2910) [Fix: dref final report alerts changes](https://github.com/IFRCGo/go-api/pull/2910)
+
+
 ## [v2.0.1](https://github.com/IFRCGo/go-api/compare/v2.0.0..v2.0.1) - 2026-11-30
 ### Changes:
 
