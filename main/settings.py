@@ -1007,6 +1007,9 @@ AZURE_OPENAI_DEPLOYMENT_NAME = env("AZURE_OPENAI_DEPLOYMENT_NAME")
 USE_DUMMY_LLM_CLIENT = env("USE_DUMMY_LLM_CLIENT")
 
 OIDC_ENABLE = env("OIDC_ENABLE")
+# OIDC issuer: served as `issuer` in /o/.well-known/openid-configuration and set as `iss` on external tokens.
+# NOTE: GO_API_URL has no trailing slash (see parse_domain)
+OIDC_ISS_ENDPOINT = f"{GO_API_URL}/o"
 OIDC_RSA_PRIVATE_KEY = None
 OIDC_RSA_PUBLIC_KEY = None
 if OIDC_ENABLE:
@@ -1022,6 +1025,7 @@ if OIDC_ENABLE:
         "ACCESS_TOKEN_EXPIRE_SECONDS": 300,  # NOTE: keep this high if this is used as OAuth instead of OIDC
         "OIDC_ENABLED": True,
         "OIDC_RSA_PRIVATE_KEY": OIDC_RSA_PRIVATE_KEY,
+        "OIDC_ISS_ENDPOINT": OIDC_ISS_ENDPOINT,
         "PKCE_REQUIRED": True,
         "SCOPES": {
             "openid": "OpenID Connect scope",

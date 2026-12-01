@@ -10,12 +10,16 @@ import uuid
 from datetime import timedelta
 from unittest import mock
 
+import jwt
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import override_settings
+from django.urls import include, path
 from django.utils import timezone
+from oauth2_provider import urls as oauth2_urls
 from rest_framework.test import APITestCase
 
 from api.models import Country, Profile
@@ -23,6 +27,11 @@ from deployments.factories.user import UserFactory
 from main.test_case import APITestCase as GoAPITestCase
 
 from .models import Pending, UserExternalToken
+
+# Minimal URLconf exposing the django-oauth-toolkit endpoints (only mounted in main.urls when OIDC_ENABLE is set)
+urlpatterns = [
+    path("o/", include(oauth2_urls, namespace="oauth2_provider")),
+]
 
 
 class TwoGatekeepersTest(APITestCase):
@@ -220,7 +229,45 @@ class UserExternalTokenTest(GoAPITestCase):
         self.assertTrue(body["token"])
         self.assertEqual(body["token"].count("."), 2)
         # id is returned so clients can later revoke the token
-        self.assertEqual(body["id"], UserExternalToken.objects.get().id)
+        token = UserExternalToken.objects.get()
+        self.assertEqual(body["id"], token.id)
+
+        # The token validates against the public key and issuer (as stac-auth-proxy >= v1.4.0 does)
+        payload = jwt.decode(
+            body["token"],
+            self.OIDC_RSA_PUBLIC_KEY,
+            algorithms=["RS256"],
+            issuer=settings.OIDC_ISS_ENDPOINT,
+            options={"require": ["iss", "jti", "exp", "iat"]},
+        )
+        self.assertEqual(payload["iss"], settings.OIDC_ISS_ENDPOINT)
+        # NOTE: No `aud` yet: a proxy configured with ALLOWED_JWT_AUDIENCES rejects tokens without it,
+        # so adding it must wait until tokens issued before `iss` existed have expired.
+        self.assertNotIn("aud", payload)
+        self.assertEqual(payload["jti"], str(token.jti))
+        self.assertEqual(payload["userId"], self.user.id)
+        self.assertTrue(payload["inMovement"])
+
+    def test_external_token_issuer_matches_discovery(self):
+        self.assertEqual(settings.OIDC_ISS_ENDPOINT, f"{settings.GO_API_URL}/o")
+
+        token = UserExternalToken.objects.create(
+            title="iss",
+            user=self.user,
+            expire_timestamp=timezone.now() + timedelta(days=1),
+        )
+        with override_settings(
+            ROOT_URLCONF=__name__,
+            OAUTH2_PROVIDER={
+                "OIDC_ENABLED": True,
+                "OIDC_RSA_PRIVATE_KEY": self.OIDC_RSA_PRIVATE_KEY,
+                "OIDC_ISS_ENDPOINT": settings.OIDC_ISS_ENDPOINT,
+            },
+        ):
+            response = self.client.get("/o/.well-known/openid-configuration")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["issuer"], settings.OIDC_ISS_ENDPOINT)
+        self.assertEqual(token.get_payload()["iss"], response.json()["issuer"])
 
     def test_external_token_with_no_keys(self):
         self.client.force_authenticate(self.user)
