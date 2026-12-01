@@ -33,15 +33,12 @@ def delete_es_index(instance):
 def construct_es_data(instance, is_create=False):
     data = instance.indexing()
     metadata = {
-        "_op_type": "create" if is_create else "update",
+        "_op_type": "index",
         "_index": ES_PAGE_NAME,
         "_type": "page",
         "_id": instance.es_id(),
     }
-    if is_create:
-        metadata.update(**data)
-    else:
-        metadata["doc"] = data
+    metadata.update(**data)
     return metadata
 
 
