@@ -5,7 +5,7 @@ import requests
 from django.conf import settings
 
 from notifications.models import NotificationGUID
-from notifications.notification import EMAIL_TO, clean_emails
+from notifications.notification import clean_emails
 
 logger = logging.getLogger(__name__)
 
@@ -54,19 +54,15 @@ def send_notification_dref(subject, recipients, html, mailtype="", cc_recipients
 
     payload = {
         "FromAsBase64": str(base64.b64encode(email_user.encode("utf-8")), "utf-8"),
-        "ToAsBase64": str(base64.b64encode(EMAIL_TO.encode("utf-8")), "utf-8"),
+        "ToAsBase64": str(base64.b64encode(recipients_as_string.encode("utf-8")), "utf-8"),
         "CcAsBase64": str(base64.b64encode(cc_recipients_as_string.encode("utf-8")), "utf-8"),
-        "BccAsBase64": str(base64.b64encode(recipients_as_string.encode("utf-8")), "utf-8"),
+        "BccAsBase64": "",  # recipients go to "To" directly, so they are visible to each other
         "SubjectAsBase64": str(base64.b64encode(subject.encode("utf-8")), "utf-8"),
         "BodyAsBase64": str(base64.b64encode(html.encode("utf-8")), "utf-8"),
         "IsBodyHtml": True,
         "TemplateName": "",
         "TemplateLanguage": "",
     }
-
-    if len(to_addresses) == 1:
-        payload["ToAsBase64"] = payload["BccAsBase64"]  # if 1 addressee, no BCC anonimization needed.
-        payload["BccAsBase64"] = ""
 
     # The response contains the GUID (res.text)
     res = requests.post(email_api_endpoint, json=payload)
@@ -80,7 +76,7 @@ def send_notification_dref(subject, recipients, html, mailtype="", cc_recipients
         NotificationGUID.objects.create(
             api_guid=res_text,
             email_type=mailtype,
-            to_list=f"To: {EMAIL_TO}; Cc: {cc_recipients_as_string}; Bcc: {recipients_as_string}",
+            to_list=f"To: {recipients_as_string}; Cc: {cc_recipients_as_string}; Bcc: ",
         )
         logger.info("E-mails were sent successfully.")
     else:
