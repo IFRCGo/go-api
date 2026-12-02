@@ -1,2 +1,15 @@
 app:
   environment: ALPHA
+
+  worker:
+    # One worker per queue
+    queues:
+      default:
+        celeryArgs: ["-Q", "default", "--concurrency", "2"]
+      heavy:
+        enabled: true
+      cronjob:
+        enabled: true
+    addons:
+      beat:
+        enabled: true
