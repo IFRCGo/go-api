@@ -295,16 +295,16 @@ class Command(BaseCommand):
                     sendMe = sendMe + " (" + country + ")"
             return sendMe
         elif rtype == RecordType.SURGE_ALERT:
+            name = record.operation if record.operation_en else self.get_surge_alert_name(record)
+            if not (record.start and record.end):
+                return f"{name}, starting on {record.start.date()}" if record.start else name
             duration = (record.end - record.start).days
             if duration > 29:
                 durationMonth = (record.end - record.start).days // 30
                 duration = f"{durationMonth} month{'s' if durationMonth > 1 else ''}"
             else:
                 duration = f"{(record.end - record.start).days} days"
-            return (
-                f"{record.operation if record.operation_en else self.get_surge_alert_name(record)}"
-                f", {duration} starting on {record.start.date()}"
-            )
+            return f"{name}, {duration} starting on {record.start.date()}"
             # go-frontend/issues/2041: del ' (' + record.atype.name + ', ' + record.category.name.lower() +')'
         elif rtype == RecordType.SURGE_DEPLOYMENT_MESSAGES:
             return "%s, %s" % (record.country_deployed_to, record.region_deployed_to)
@@ -971,8 +971,8 @@ class Command(BaseCommand):
                         "Silent about a one-by-one subscribed %s – user already notified via generic subscription" % (record_type)
                     )
 
-    def index_records(self, records, to_create=True):
-        self.bulk([construct_es_data(record, is_create=to_create) for record in list(records)])
+    def index_records(self, records):
+        self.bulk([construct_es_data(record) for record in list(records)])
 
     def bulk(self, actions):
         try:
@@ -1106,15 +1106,17 @@ class Command(BaseCommand):
         self.index_records(new_reports)
         logger.info("Indexing %s new appeals" % new_appeals.count())
         self.index_records(new_appeals)
-        logger.info("Indexing %s new events" % new_events.count())
-        self.index_records(all_new_events)
+        new_events_to_index = all_new_events.filter(parent_event__isnull=True)
+        logger.info("Indexing %s new events" % new_events_to_index.count())
+        self.index_records(new_events_to_index)
 
         logger.info("Indexing %s updated field reports" % updated_reports.count())
-        self.index_records(updated_reports, to_create=False)
+        self.index_records(updated_reports)
         logger.info("Indexing %s updated appeals" % updated_appeals.count())
-        self.index_records(updated_appeals, to_create=False)
-        logger.info("Indexing %s updated events" % updated_events.count())
-        self.index_records(updated_events, to_create=False)
+        self.index_records(updated_appeals)
+        updated_events_to_index = updated_events.filter(parent_event__isnull=True)
+        logger.info("Indexing %s updated events" % updated_events_to_index.count())
+        self.index_records(updated_events_to_index)
 
         # CronJob feedback of smtp server working is in: notifications/notification.py
         having_ingest_issue = CronJob.objects.filter(cond1 & condE)

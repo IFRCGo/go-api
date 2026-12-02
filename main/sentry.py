@@ -152,7 +152,7 @@ class SentryMonitor(enum.Enum):
     # NOTE: Runs every 5 minutes; we allow up to 6 consecutive failures
     INDEX_AND_NOTIFY = CronJobSentryConfig("index_and_notify", "*/5 * * * *", failure_issue_threshold=6)
     # NOTE: Takes longer than the default max runtime
-    SYNC_MOLNIX = CronJobSentryConfig("sync_molnix", "10 */2 * * *", max_runtime=40)
+    SYNC_MOLNIX = CronJobSentryConfig("sync_molnix", "10 */2 * * *", max_runtime=90)
     INGEST_APPEALS = CronJobSentryConfig("ingest_appeals", "*/30 * * * *")
     SYNC_APPEALDOCS = CronJobSentryConfig("sync_appealdocs", "15 * * * *")
     REVOKE_STAFF_STATUS = CronJobSentryConfig("revoke_staff_status", "51 * * * *")

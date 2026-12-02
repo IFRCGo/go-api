@@ -122,6 +122,7 @@ from .serializers import (  # AppealSerializer,; Tableau Serializers; AppealTabl
     CountryGeoSerializer,
     CountryKeyDocumentSerializer,
     CountryKeyFigureInputSerializer,
+    CountryKeyFigureModelSerializer,
     CountryKeyFigureSerializer,
     CountryOfFieldReportToReviewSerializer,
     CountryRelationSerializer,
@@ -674,7 +675,7 @@ class RegionKeyFigureViewset(ReadOnlyVisibilityViewset):
 
 class CountryKeyFigureViewset(ReadOnlyVisibilityViewset):
     authentication_classes = (TokenAuthentication,)
-    serializer_class = CountryKeyFigureSerializer
+    serializer_class = CountryKeyFigureModelSerializer
     filterset_class = CountryKeyFigureFilter
     visibility_model_class = CountryKeyFigure
 

@@ -30,18 +30,15 @@ def delete_es_index(instance):
             logger.warning("instance does not have an es_id() method")
 
 
-def construct_es_data(instance, is_create=False):
+def construct_es_data(instance):
     data = instance.indexing()
     metadata = {
-        "_op_type": "create" if is_create else "update",
+        "_op_type": "index",
         "_index": ES_PAGE_NAME,
         "_type": "page",
         "_id": instance.es_id(),
     }
-    if is_create:
-        metadata.update(**data)
-    else:
-        metadata["doc"] = data
+    metadata.update(**data)
     return metadata
 
 
@@ -50,7 +47,7 @@ def create_es_index(instance):
 
     if ES_CLIENT and ES_PAGE_NAME:
         # To make sure it doesn't run for tests
-        created, errors = bulk(client=ES_CLIENT, actions=[construct_es_data(instance, True)])
+        created, errors = bulk(client=ES_CLIENT, actions=[construct_es_data(instance)])
         logger.info(f"Created {created} records")
         log_errors(errors)
 
