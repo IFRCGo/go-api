@@ -61,17 +61,31 @@ app:
         limits:
           memory: 4Gi
     queues:
-      # NOTE: keys must be lowercase. One worker drains all three app queues
-      # (default/heavy/cronjob), matching the previous run_celery_prod behaviour.
+      # NOTE: keys must be lowercase. By default one worker drains all queues. To run
+      # one worker per queue, enable heavy + cronjob and set default to "-Q default"
+      # (see values/alpha.yaml). A queue that no worker reads never runs its tasks.
       default:
         enabled: true
         celeryArgs: ["-Q", "default,heavy,cronjob", "--concurrency", "2"]
+      heavy:
+        enabled: false
+        celeryArgs: ["-Q", "heavy", "--concurrency", "1"]
+        resources:
+          requests:
+            cpu: "0.5"
+            memory: 1Gi
+          limits:
+            memory: 4Gi
+      cronjob:
+        enabled: false
+        celeryArgs: ["-Q", "cronjob", "--concurrency", "1"]
     addons:
       # Scheduler for the cronjobs declared in main/cronjobs.py. The legacy jobs
       # still run as CronJobs below (Sentry-monitored via main/sentry.py); see
       # docs/cronjobs.md for which mechanism a job belongs to.
       beat:
-        enabled: true
+        # Off by default; enable per environment. Keep off while DJANGO_READ_ONLY=true.
+        enabled: false
         # MUST stay 1 -- two beat processes fire every cronjob twice.
         replicaCount: 1
         strategy: {type: Recreate}
@@ -270,7 +284,7 @@ app:
     SENTRY_SAMPLE_RATE: "0.2"
     SENTRY_DEBUG: "false"
     # Auto-creates Sentry cron monitors for celery beat cronjobs. The legacy
-    # CronJobs are registered separately via `manage.py cron_job_monitor`.
+    # CronJobs register via `@sentry_cron_monitor` on check-in.
     SENTRY_MONITOR_CELERY_BEAT_TASKS: "true"
 
   secrets: {}

@@ -134,17 +134,13 @@ class SentryConfig:
                 scope.set_tag(tag, value)
 
 
-class CronJobSentryConfig(typing.NamedTuple):
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class SentryMonitorConfig:
     """
-    Sentry monitor config for a cronjob
+    Sentry cron monitor thresholds. Used as-is by celery beat jobs (main.cronjobs),
+    where the slug and schedule come from the beat schedule.
     https://docs.sentry.io/platforms/python/crons/
     """
-
-    slug: str
-    """Monitor slug, same as the management command name and the values.yaml job key."""
-
-    schedule: str
-    """Crontab schedule, same as values.yaml."""
 
     checkin_margin: int = 15
     """
@@ -162,15 +158,31 @@ class CronJobSentryConfig(typing.NamedTuple):
 
     def as_dict(self) -> "MonitorConfig":
         return {
+            "checkin_margin": self.checkin_margin,
+            "max_runtime": self.max_runtime,
+            "failure_issue_threshold": self.failure_issue_threshold,
+            "recovery_threshold": self.recovery_threshold,
+        }
+
+
+@dataclasses.dataclass(frozen=True)
+class CronJobSentryConfig(SentryMonitorConfig):
+    """Sentry monitor config for a legacy k8s CronJob (see SentryMonitor)."""
+
+    slug: str
+    """Monitor slug, same as the management command name and the values.yaml job key."""
+
+    schedule: str
+    """Crontab schedule, same as values.yaml."""
+
+    def as_dict(self) -> "MonitorConfig":
+        return {
+            **super().as_dict(),
             "schedule": {
                 "type": "crontab",
                 "value": self.schedule,
             },
             "timezone": settings.TIME_ZONE,
-            "checkin_margin": self.checkin_margin,
-            "max_runtime": self.max_runtime,
-            "failure_issue_threshold": self.failure_issue_threshold,
-            "recovery_threshold": self.recovery_threshold,
         }
 
 
