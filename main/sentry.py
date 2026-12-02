@@ -1,3 +1,4 @@
+import dataclasses
 import enum
 import logging
 import os
@@ -6,6 +7,7 @@ from difflib import context_diff
 
 import sentry_sdk
 import yaml
+from banjo_utils.health import make_sentry_traces_sampler_with_health_probe_ignore
 
 # Celery Terminated Exception: The worker processing a job has been terminated by user request.
 from billiard.exceptions import Terminated
@@ -86,34 +88,59 @@ def fetch_git_sha(path, head=None):
         return str(fh.read()).strip()
 
 
-def init_sentry(app_type, tags={}, **config):
-    integrations = [
-        CeleryIntegration(),
-        DjangoIntegration(),
-        RedisIntegration(),
-    ]
-    sentry_sdk.init(
-        **config,
-        ignore_errors=IGNORED_ERRORS,
-        integrations=integrations,
-    )
-    with sentry_sdk.configure_scope() as scope:
-        scope.set_tag("app_type", app_type)
-        for tag, value in tags.items():
-            scope.set_tag(tag, value)
+@dataclasses.dataclass
+class SentryConfig:
+    """Typed sentry options.
 
-
-class CronJobSentryConfig(typing.NamedTuple):
+    Every option is passed to sentry_sdk.init() by name, so a config key it does
+    not recognise can no longer reach it. Use dataclasses.replace() to vary a
+    field per process (see main/celery.py).
     """
-    Sentry monitor config for a cronjob
+
+    dsn: str
+    release: str | None
+    environment: str
+    send_default_pii: bool
+    traces_sample_rate: float
+    enable_tracing: bool
+    debug: bool
+    # Custom configs
+    monitor_celery_beat_tasks: bool
+    app_type: str
+    tags: dict[str, str]
+
+    def init_sentry(self):
+        integrations = [
+            DjangoIntegration(),
+            RedisIntegration(),
+            CeleryIntegration(monitor_beat_tasks=self.monitor_celery_beat_tasks),
+        ]
+        sentry_sdk.init(
+            ignore_errors=IGNORED_ERRORS,
+            integrations=integrations,
+            dsn=self.dsn,
+            release=self.release,
+            environment=self.environment,
+            send_default_pii=self.send_default_pii,
+            # Never sample k8s /healthz/* probe transactions (they hit the WSGI
+            # layer outside Django middleware); defer everything else to the rate.
+            traces_sampler=make_sentry_traces_sampler_with_health_probe_ignore(self.traces_sample_rate),
+            enable_tracing=self.enable_tracing,
+            debug=self.debug,
+        )
+        with sentry_sdk.configure_scope() as scope:
+            scope.set_tag("app_type", self.app_type)
+            for tag, value in self.tags.items():
+                scope.set_tag(tag, value)
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class SentryMonitorConfig:
+    """
+    Sentry cron monitor thresholds. Used as-is by celery beat jobs (main.cronjobs),
+    where the slug and schedule come from the beat schedule.
     https://docs.sentry.io/platforms/python/crons/
     """
-
-    slug: str
-    """Monitor slug, same as the management command name and the values.yaml job key."""
-
-    schedule: str
-    """Crontab schedule, same as values.yaml."""
 
     checkin_margin: int = 15
     """
@@ -131,15 +158,31 @@ class CronJobSentryConfig(typing.NamedTuple):
 
     def as_dict(self) -> "MonitorConfig":
         return {
+            "checkin_margin": self.checkin_margin,
+            "max_runtime": self.max_runtime,
+            "failure_issue_threshold": self.failure_issue_threshold,
+            "recovery_threshold": self.recovery_threshold,
+        }
+
+
+@dataclasses.dataclass(frozen=True)
+class CronJobSentryConfig(SentryMonitorConfig):
+    """Sentry monitor config for a legacy k8s CronJob (see SentryMonitor)."""
+
+    slug: str
+    """Monitor slug, same as the management command name and the values.yaml job key."""
+
+    schedule: str
+    """Crontab schedule, same as values.yaml."""
+
+    def as_dict(self) -> "MonitorConfig":
+        return {
+            **super().as_dict(),
             "schedule": {
                 "type": "crontab",
                 "value": self.schedule,
             },
             "timezone": settings.TIME_ZONE,
-            "checkin_margin": self.checkin_margin,
-            "max_runtime": self.max_runtime,
-            "failure_issue_threshold": self.failure_issue_threshold,
-            "recovery_threshold": self.recovery_threshold,
         }
 
 

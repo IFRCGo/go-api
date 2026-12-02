@@ -180,7 +180,13 @@ For updating the index
 ```(bash)
 docker-compose exec serve bash python manage.py update_index
 ```
+## Cronjobs
+
+For more info checkout [Cronjobs](./docs/cronjobs.md)
+
 ## Sentry
+
+This section covers legacy k8s CronJobs. Celery beat cronjobs are monitored automatically, see [Cronjobs](./docs/cronjobs.md).
 
 Cron monitors are created/updated automatically on each check-in: `@sentry_cron_monitor(SentryMonitor.X)`
 (`main/sentry.py`) sends the schedule and settings along with the check-in.
