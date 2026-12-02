@@ -974,8 +974,8 @@ class Command(BaseCommand):
                         "Silent about a one-by-one subscribed %s – user already notified via generic subscription" % (record_type)
                     )
 
-    def index_records(self, records, to_create=True):
-        self.bulk([construct_es_data(record, is_create=to_create) for record in list(records)])
+    def index_records(self, records):
+        self.bulk([construct_es_data(record) for record in list(records)])
 
     def bulk(self, actions):
         try:
@@ -1113,11 +1113,11 @@ class Command(BaseCommand):
         self.index_records(all_new_events.filter(parent_event__isnull=True))
 
         logger.info("Indexing %s updated field reports" % updated_reports.count())
-        self.index_records(updated_reports, to_create=False)
+        self.index_records(updated_reports)
         logger.info("Indexing %s updated appeals" % updated_appeals.count())
-        self.index_records(updated_appeals, to_create=False)
+        self.index_records(updated_appeals)
         logger.info("Indexing %s updated events" % updated_events.count())
-        self.index_records(updated_events.filter(parent_event__isnull=True), to_create=False)
+        self.index_records(updated_events.filter(parent_event__isnull=True))
 
         # CronJob feedback of smtp server working is in: notifications/notification.py
         having_ingest_issue = CronJob.objects.filter(cond1 & condE)

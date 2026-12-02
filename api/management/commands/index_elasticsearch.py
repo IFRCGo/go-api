@@ -45,7 +45,7 @@ class Command(BaseCommand):
             query = model.objects.filter(in_search=True)
         else:
             query = model.objects.all()
-        data = [construct_es_data(s, is_create=True) for s in list(query)]
+        data = [construct_es_data(s) for s in list(query)]
         created, errors = bulk(client=ES_CLIENT, actions=data)
         logger.info("Created %s records" % created)
         if len(errors):
