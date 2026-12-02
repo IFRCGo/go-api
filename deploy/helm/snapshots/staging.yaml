@@ -3156,6 +3156,9 @@ spec:
           objectName: EMAIL-API-ENDPOINT-DREF
           objectType: secret
         - |
+          objectName: EMAIL-BCC-DREF
+          objectType: secret
+        - |
           objectName: EMAIL-HOST
           objectType: secret
         - |
@@ -3284,6 +3287,8 @@ spec:
           key: EMAIL_API_ENDPOINT
         - objectName: EMAIL-API-ENDPOINT-DREF
           key: EMAIL_API_ENDPOINT_DREF
+        - objectName: EMAIL-BCC-DREF
+          key: EMAIL_BCC_DREF
         - objectName: EMAIL-HOST
           key: EMAIL_HOST
         - objectName: EMAIL-PASS

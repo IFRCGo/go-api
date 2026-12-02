@@ -48,6 +48,8 @@ def send_notification_dref(subject, recipients, html, mailtype="", cc_recipients
 
     recipients_as_string = ",".join(to_addresses)
     cc_recipients_as_string = ",".join(cc_addresses)
+    bcc_addresses = clean_emails((settings.EMAIL_BCC_DREF or "").split(","))
+    bcc_recipients_as_string = ",".join(bcc_addresses)
     if not recipients_as_string:
         logger.info("Recipients string is empty")
         return  # If there are no recipients it's unnecessary to send out the email
@@ -56,7 +58,7 @@ def send_notification_dref(subject, recipients, html, mailtype="", cc_recipients
         "FromAsBase64": str(base64.b64encode(email_user.encode("utf-8")), "utf-8"),
         "ToAsBase64": str(base64.b64encode(recipients_as_string.encode("utf-8")), "utf-8"),
         "CcAsBase64": str(base64.b64encode(cc_recipients_as_string.encode("utf-8")), "utf-8"),
-        "BccAsBase64": "",  # recipients go to "To" directly, so they are visible to each other
+        "BccAsBase64": str(base64.b64encode(bcc_recipients_as_string.encode("utf-8")), "utf-8"),
         "SubjectAsBase64": str(base64.b64encode(subject.encode("utf-8")), "utf-8"),
         "BodyAsBase64": str(base64.b64encode(html.encode("utf-8")), "utf-8"),
         "IsBodyHtml": True,
@@ -76,7 +78,7 @@ def send_notification_dref(subject, recipients, html, mailtype="", cc_recipients
         NotificationGUID.objects.create(
             api_guid=res_text,
             email_type=mailtype,
-            to_list=f"To: {recipients_as_string}; Cc: {cc_recipients_as_string}; Bcc: ",
+            to_list=f"To: {recipients_as_string}; Cc: {cc_recipients_as_string}; Bcc: {bcc_recipients_as_string}",
         )
         logger.info("E-mails were sent successfully.")
     else:
