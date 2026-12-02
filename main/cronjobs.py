@@ -19,6 +19,8 @@ from django.db import models
 from kombu import Queue
 from sentry_sdk.integrations.celery import beat as sentry_celery_beat
 
+from main.sentry import SentryMonitorConfig
+
 if typing.TYPE_CHECKING:
     from celery import Celery
     from sentry_sdk._types import MonitorConfig
@@ -75,33 +77,11 @@ class CeleryBeatSchedule(typing.TypedDict):
     args: tuple[typing.Any, ...]
 
 
-class CronJobSentryConfig(typing.NamedTuple):
-    checkin_margin: int = 5
-    """Minutes of grace before a missed check-in is flagged."""
-
-    max_runtime: int = 30
-    """Minutes before Sentry considers the job failed."""
-
-    failure_issue_threshold: int = 1
-    """Consecutive failures before an issue is created."""
-
-    recovery_threshold: int = 1
-    """Consecutive successes before an issue is resolved."""
-
-    def as_dict(self) -> "MonitorConfig":
-        return {
-            "checkin_margin": self.checkin_margin,
-            "max_runtime": self.max_runtime,
-            "failure_issue_threshold": self.failure_issue_threshold,
-            "recovery_threshold": self.recovery_threshold,
-        }
-
-
 class CronJob(typing.NamedTuple):
     task: str
     schedule: crontab
     args: tuple[typing.Any, ...] = ()
-    sentry_config: CronJobSentryConfig = CronJobSentryConfig()
+    sentry_config: SentryMonitorConfig = SentryMonitorConfig()
     options: CronJobOption = {}
 
 
@@ -121,7 +101,7 @@ SCHEDULES: dict[str, CronJob] = {
                 expire_seconds=TimeConstants.SECONDS_IN_A_HOUR,
                 queue=celery_queue.name,
             ),
-            sentry_config=CronJobSentryConfig(
+            sentry_config=SentryMonitorConfig(
                 checkin_margin=10,
                 max_runtime=2,
                 failure_issue_threshold=2,

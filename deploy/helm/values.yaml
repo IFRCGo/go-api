@@ -270,7 +270,7 @@ app:
     SENTRY_SAMPLE_RATE: "0.2"
     SENTRY_DEBUG: "false"
     # Auto-creates Sentry cron monitors for celery beat cronjobs. The legacy
-    # CronJobs are registered separately via `manage.py cron_job_monitor`.
+    # CronJobs register via `@sentry_cron_monitor` on check-in.
     SENTRY_MONITOR_CELERY_BEAT_TASKS: "true"
 
   secrets: {}

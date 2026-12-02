@@ -14,7 +14,7 @@ the source of truth: remove an entry and its row is deleted on the next start.
 Rows named `manual:*` are left alone, as an escape hatch for one-off tasks
 created through the admin.
 
-Adding one takes two files, with no helm change and no `cron_job_monitor` run:
+Adding one takes two files, with no helm change:
 
 **1. Write the task in `<app>/tasks.py`**
 
@@ -43,7 +43,7 @@ def my_new_job():
         expire_seconds=TimeConstants.SECONDS_IN_A_DAY,
         queue=CeleryQueue.cronjob.name,
     ),
-    sentry_config=CronJobSentryConfig(max_runtime=10),
+    sentry_config=SentryMonitorConfig(max_runtime=10),
 ),
 ```
 
@@ -53,7 +53,7 @@ else is dropped without warning. `expire_seconds` stops a backlog accumulating
 while workers are down.
 
 Sentry cron monitoring is automatic, controlled by
-`SENTRY_MONITOR_CELERY_BEAT_TASKS` (default on). `CronJobSentryConfig` sets each
+`SENTRY_MONITOR_CELERY_BEAT_TASKS` (default on). `SentryMonitorConfig` (`main/sentry.py`) sets each
 job's grace period, max runtime and thresholds next to its schedule.
 
 ### Queues
@@ -101,9 +101,12 @@ cd deploy/helm && ./update-snapshots.sh
 
 The pre-existing cronjobs run as k8s CronJob resources listed under
 `app.cronjobs.jobs` in `deploy/helm/values.yaml`, one pod per run, monitored via
-`SentryMonitor` in `main/sentry.py`. Their Sentry monitors are **not** created
-automatically — they must be registered per environment with:
+`SentryMonitor` in `main/sentry.py`. Each command's `handle` is decorated with
+`@sentry_cron_monitor(SentryMonitor.X)`, which creates/updates the Sentry monitor
+on check-in. See the Sentry section of the [README](../README.md).
+
+To validate `SentryMonitor` against `values.yaml`:
 
 ```bash
-docker-compose exec serve bash ./manage.py cron_job_monitor
+docker-compose exec serve bash ./manage.py validate_sentry_monitors
 ```
