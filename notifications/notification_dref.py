@@ -48,7 +48,8 @@ def send_notification_dref(subject, recipients, html, mailtype="", cc_recipients
 
     recipients_as_string = ",".join(to_addresses)
     cc_recipients_as_string = ",".join(cc_addresses)
-    bcc_recipients_as_string = settings.EMAIL_BCC_DREF or ""
+    bcc_addresses = clean_emails((settings.EMAIL_BCC_DREF or "").split(","))
+    bcc_recipients_as_string = ",".join(bcc_addresses)
     if not recipients_as_string:
         logger.info("Recipients string is empty")
         return  # If there are no recipients it's unnecessary to send out the email

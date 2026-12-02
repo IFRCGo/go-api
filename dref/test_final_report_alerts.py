@@ -2,10 +2,15 @@ from datetime import date, timedelta
 from unittest import mock
 
 from dateutil.relativedelta import relativedelta
+from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 
+from api.factories.country import CountryFactory
+from api.factories.region import RegionFactory
+from api.models import RegionName
+from deployments.factories.user import UserFactory
 from dref.factories.dref import (
     DrefFactory,
     DrefFinalReportFactory,
@@ -28,10 +33,22 @@ from dref.tasks import (
     send_final_report_reminder_email,
 )
 from dref.utils import (
+    DREF_REGIONAL_FOCAL_POINT_GROUP_NAMES,
     get_final_report_alert_email_context,
     get_final_report_alert_recipients,
     get_latest_approved_operational_update,
+    get_regional_focal_point_emails,
 )
+
+
+def create_country_with_regional_focal_points(region_name=RegionName.AFRICA, emails=("regional.focal@example.com",)):
+    """Country in the given Region, with an active User per email as a member of that Region's
+    "<Region> DREF Regional Focal Point" Group."""
+    region = RegionFactory.create(name=region_name)
+    group, _ = Group.objects.get_or_create(name=DREF_REGIONAL_FOCAL_POINT_GROUP_NAMES[region_name])
+    for email in emails:
+        UserFactory.create(email=email).groups.add(group)
+    return CountryFactory.create(region=region)
 
 
 class DrefFinalReportDueDateTest(TestCase):
@@ -205,7 +222,7 @@ class DrefFinalReportAlertTasksTest(TestCase):
             ifrc_appeal_manager_email="appeal.manager@example.com",
             ifrc_project_manager_email="project.manager@example.com",
             national_society_contact_email="ns.contact@example.com",
-            regional_focal_point_email="regional.focal@example.com",
+            country=create_country_with_regional_focal_points(emails=("regional.focal@example.com",)),
         )
 
     @mock.patch("dref.tasks.send_notification_dref")
@@ -767,7 +784,7 @@ class GetFinalReportAlertRecipientsTest(TestCase):
             ifrc_appeal_manager_email="dref.appeal.manager@example.com",
             ifrc_project_manager_email="dref.project.manager@example.com",
             national_society_contact_email="dref.ns.contact@example.com",
-            regional_focal_point_email="dref.regional.focal@example.com",
+            country=create_country_with_regional_focal_points(emails=("dref.regional.focal@example.com",)),
         )
 
     def test_latest_approved_operational_update_is_none_when_none_exist(self):
@@ -847,7 +864,6 @@ class GetFinalReportAlertRecipientsTest(TestCase):
             ifrc_appeal_manager_email="ou.appeal.manager@example.com",
             ifrc_project_manager_email="ou.project.manager@example.com",
             national_society_contact_email="ou.ns.contact@example.com",
-            regional_focal_point_email="ou.regional.focal@example.com",
         )
 
         to_emails, cc_emails = get_final_report_alert_recipients(self.dref)
@@ -860,7 +876,8 @@ class GetFinalReportAlertRecipientsTest(TestCase):
                 "ou.ns.contact@example.com",
             ],
         )
-        self.assertEqual(cc_emails, ["ou.regional.focal@example.com"])
+        # cc_emails are sourced from the Dref's Country's Region, not the Operational Update.
+        self.assertEqual(cc_emails, ["dref.regional.focal@example.com"])
 
     def test_recipients_fall_back_per_field_when_operational_update_contact_is_blank(self):
         DrefOperationalUpdateFactory.create(
@@ -871,7 +888,6 @@ class GetFinalReportAlertRecipientsTest(TestCase):
             ifrc_appeal_manager_email="ou.appeal.manager@example.com",
             ifrc_project_manager_email="",
             national_society_contact_email=None,
-            regional_focal_point_email="ou.regional.focal@example.com",
         )
 
         to_emails, cc_emails = get_final_report_alert_recipients(self.dref)
@@ -884,7 +900,7 @@ class GetFinalReportAlertRecipientsTest(TestCase):
                 "dref.ns.contact@example.com",  # fallback: None on the Operational Update
             ],
         )
-        self.assertEqual(cc_emails, ["ou.regional.focal@example.com"])
+        self.assertEqual(cc_emails, ["dref.regional.focal@example.com"])
 
     def test_recipients_fall_back_to_dref_contacts_when_dref_has_no_appeal_code(self):
         dref = DrefFactory.create(appeal_code=None, ifrc_appeal_manager_email="dref.appeal.manager@example.com")
@@ -898,3 +914,59 @@ class GetFinalReportAlertRecipientsTest(TestCase):
         to_emails, _ = get_final_report_alert_recipients(dref)
 
         self.assertEqual(to_emails[0], "dref.appeal.manager@example.com")
+
+
+class GetRegionalFocalPointEmailsTest(TestCase):
+    def test_returns_empty_list_when_dref_has_no_country(self):
+        dref = DrefFactory.create(country=None)
+
+        self.assertEqual(get_regional_focal_point_emails(dref), [])
+
+    def test_returns_empty_list_when_country_has_no_region(self):
+        dref = DrefFactory.create(country=CountryFactory.create(region=None))
+
+        self.assertEqual(get_regional_focal_point_emails(dref), [])
+
+    def test_returns_empty_list_when_regional_focal_point_group_does_not_exist(self):
+        # No Group is created for this Region, unlike create_country_with_regional_focal_points.
+        country = CountryFactory.create(region=RegionFactory.create(name=RegionName.EUROPE))
+        dref = DrefFactory.create(country=country)
+
+        self.assertEqual(get_regional_focal_point_emails(dref), [])
+
+    def test_returns_empty_list_when_regional_focal_point_group_has_no_members(self):
+        country = CountryFactory.create(region=RegionFactory.create(name=RegionName.EUROPE))
+        Group.objects.create(name=DREF_REGIONAL_FOCAL_POINT_GROUP_NAMES[RegionName.EUROPE])
+        dref = DrefFactory.create(country=country)
+
+        self.assertEqual(get_regional_focal_point_emails(dref), [])
+
+    def test_returns_emails_of_all_active_members_of_the_matching_region_group(self):
+        country = create_country_with_regional_focal_points(
+            region_name=RegionName.ASIA_PACIFIC,
+            emails=("focal.one@example.com", "focal.two@example.com"),
+        )
+        dref = DrefFactory.create(country=country)
+
+        self.assertCountEqual(
+            get_regional_focal_point_emails(dref),
+            ["focal.one@example.com", "focal.two@example.com"],
+        )
+
+    def test_excludes_inactive_members_and_members_with_blank_email(self):
+        country = create_country_with_regional_focal_points(region_name=RegionName.MENA, emails=("active.focal@example.com",))
+        group = Group.objects.get(name=DREF_REGIONAL_FOCAL_POINT_GROUP_NAMES[RegionName.MENA])
+        UserFactory.create(email="inactive.focal@example.com", is_active=False).groups.add(group)
+        UserFactory.create(email="").groups.add(group)
+        dref = DrefFactory.create(country=country)
+
+        self.assertEqual(get_regional_focal_point_emails(dref), ["active.focal@example.com"])
+
+    def test_excludes_members_of_other_regions_groups(self):
+        africa_country = create_country_with_regional_focal_points(
+            region_name=RegionName.AFRICA, emails=("africa.focal@example.com",)
+        )
+        create_country_with_regional_focal_points(region_name=RegionName.AMERICAS, emails=("americas.focal@example.com",))
+        dref = DrefFactory.create(country=africa_country)
+
+        self.assertEqual(get_regional_focal_point_emails(dref), ["africa.focal@example.com"])

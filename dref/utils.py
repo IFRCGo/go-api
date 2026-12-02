@@ -2,15 +2,27 @@ import logging
 from typing import Optional
 
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.db import models
 from django.db.models import Max, Q
 from django.utils import timezone
 
-from api.models import Appeal, AppealType, Event
+from api.models import Appeal, AppealType, Event, RegionName
 from dref.models import Dref, DrefFinalReport, DrefOperationalUpdate
 
 logger = logging.getLogger(__name__)
+
+# Django Group holding each Region's DREF regional focal points, keyed by Region.name (see
+# api.models.RegionName). Membership is managed in Django Admin, and replaces the old (obsolete)
+# per-Dref `regional_focal_point_email` field as the source of truth for these contacts.
+DREF_REGIONAL_FOCAL_POINT_GROUP_NAMES = {
+    RegionName.AFRICA: "Africa DREF Regional Focal Point",
+    RegionName.AMERICAS: "Americas DREF Regional Focal Point",
+    RegionName.ASIA_PACIFIC: "Asia Pacific DREF Regional Focal Point",
+    RegionName.EUROPE: "Europe DREF Regional Focal Point",
+    RegionName.MENA: "MENA DREF Regional Focal Point",
+}
 
 
 def get_email_context(instance):
@@ -96,10 +108,33 @@ def get_final_report_operation_end_date(dref: Dref):
     return dref.end_date
 
 
+def get_regional_focal_point_emails(dref: Dref) -> list:
+    """Emails of the active members of the "<Region> DREF Regional Focal Point" Django Group
+    matching the Dref's Country's Region. This is the authoritative source for the regional focal
+    point contacts, replacing the old (obsolete) per-Dref `regional_focal_point_email` field."""
+    region = dref.country.region if dref.country_id else None
+    if region is None:
+        return []
+
+    group_name = DREF_REGIONAL_FOCAL_POINT_GROUP_NAMES.get(region.name)
+    if not group_name:
+        return []
+
+    return list(
+        User.objects.filter(groups__name=group_name, is_active=True)
+        .exclude(email__isnull=True)
+        .exclude(email="")
+        .values_list("email", flat=True)
+        .distinct()
+    )
+
+
 def get_final_report_alert_recipients(dref: Dref) -> tuple[list, list]:
     """Recipients are sourced from the DREF Application contact fields, with each field overridden
     (where non-empty) by the latest approved Operational Update's corresponding contact, since the
-    Operational Update may hold more up-to-date contact information than the original Application."""
+    Operational Update may hold more up-to-date contact information than the original Application.
+    The cc_emails are the regional focal points, looked up via the Dref's Country's Region (see
+    get_regional_focal_point_emails)."""
     latest_operational_update = get_latest_approved_operational_update(dref)
 
     def get_contact(field_name: str) -> str:
@@ -114,7 +149,7 @@ def get_final_report_alert_recipients(dref: Dref) -> tuple[list, list]:
         get_contact("ifrc_project_manager_email"),
         get_contact("national_society_contact_email"),
     ]
-    cc_emails = [get_contact("regional_focal_point_email")]
+    cc_emails = get_regional_focal_point_emails(dref)
     return to_emails, cc_emails
 
 
