@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   _:
-    uses: toggle-corp/banjo-action/.github/workflows/pipeline.yml@v0.6.0-dev.2
+    uses: toggle-corp/banjo-action/.github/workflows/pipeline.yml@v0.6.0
     with:
       pre_commit__apt_packages: "libcairo2-dev pkg-config"
       docker__wait_cmd: "./manage.py wait_for_resources --db --cache --celery-broker"
