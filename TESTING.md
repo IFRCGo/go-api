@@ -4,14 +4,14 @@
 
 ### Commands
 
-Run tests using `docker-compose run --rm test`
+Run tests using `docker compose run --rm test`
 
 The above command executes tests defined in the `tests.py` files and compares
 the API responses with the snapshots saved in the `snapshots/snap_tests.py`
 files.
 
 To update the snapshots of the API responses, execute
-`docker-compose run --rm test_snapshot_update`
+`docker compose run --rm test_snapshot_update`
 
 The above command updates the `snapshots/snap_tests.py` files with the API
 responses of the tests defined in the `tests.py` files. Do **NOT** manually edit
@@ -26,7 +26,7 @@ to create multiple instances of the model.
 
 For example, we define a simple model,
 
-```
+```python
 class ExampleModel(models.Model):
     name = models.TextField(verbose_name=_('name'))
     age = models.IntegerField(verbose_name=_('age'))
@@ -39,7 +39,7 @@ using a handy library called
 [factory_boy](https://factoryboy.readthedocs.io/en/latest/). `ExampleFactory` is
 defined as,
 
-```
+```python
 class ExampleFactory(factory.django.DjangoModelFactory):
     name = 'Example Instance'
     age = 42
@@ -51,7 +51,7 @@ sufficient randomness, we use
 generate random values for each instance of `ExampleModel` created by
 `ExampleFactory`.
 
-```
+```python
 class ExampleFactory(factory.django.DjangoModelFactory):
     name = fuzzy.FuzzyText(length=10, prefix='example-')
     age = fuzzy.FuzzyInteger(0)
@@ -67,7 +67,7 @@ create instances of the [`Project`](./deployments/models.py#L310) model.
 
 For `list` test cases we make a `GET` request,
 
-```
+```python
 class TestExampleAPI(TestCase):
     def test_example_list(self):
         # submit list request
@@ -91,7 +91,7 @@ database with an instance of `ExampleModel`. Call the
 [`create`](https://factoryboy.readthedocs.io/en/latest/reference.html#factory.create)
 function on `ExampleFactory` to create an instance of `ExampleModel`,
 
-```
+```python
 def test_example_list_one(self):
     # create instance
     ExampleFactory.create()
@@ -117,7 +117,7 @@ the
 [`force_login`](https://docs.djangoproject.com/en/3.1/topics/testing/tools/#django.test.Client.force_login)
 function.
 
-```
+```python
 def test_example_create(self):
     # create instance
     new_name = "Mock Example for Create API Test"
@@ -161,14 +161,14 @@ An example of a real-world snapshot test is defined for
 
 ## Test Coverage
 
-Run `docker-compose run --rm coverage_report` to view a report of the lines of
+Run `docker compose run --rm coverage_report` to view a report of the lines of
 code executed to run the tests. Report includes coverage of both the
 snapshottests and drf tests.
 
-For a line-by-line coverage report run `docker-compose run --rm coverage_html`
+For a line-by-line coverage report run `docker compose run --rm coverage_html`
 and view `htmlcov/index.html` in a browser.
 
-#### References
+## References
 
 1. https://github.com/syrusakbary/snapshottest
 2. https://medium.com/analytics-vidhya/factoryboy-usage-cd0398fd11d2
