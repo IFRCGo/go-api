@@ -31,7 +31,12 @@ SITUATIONAL_OVERVIEW_MAX_WORDS = 250
 SITUATIONAL_OVERVIEW_MAX_PARAGRAPHS = 3
 
 # Sections written as a single paragraph, capped so the paragraph stays readable.
-SINGLE_PARAGRAPH_SECTIONS = {"operational_strategy", "people_centered_approach"}
+SINGLE_PARAGRAPH_SECTIONS = {
+    "operational_strategy",
+    "people_centered_approach",
+    "challenges_identified",
+    "lessons_learned",
+}
 SINGLE_PARAGRAPH_MAX_WORDS = 150
 
 # Attempts per section before it is recorded as failed, and the pause between them.
