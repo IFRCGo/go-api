@@ -679,6 +679,52 @@ class FieldReportEventCreationTest(APITestCase):
         self.assertIn(self.country2, event.countries.all())
         self.assertIn(self.region, event.regions.all())
 
+    def test_event_creation_hides_map_for_country_under_review(self):
+        models.CountryOfFieldReportToReview.objects.create(country=self.country1)
+        data = {
+            "countries": [self.country1.id],
+            "dtype": self.disaster_type.id,
+            "summary": "test",
+            "description": "this is a test description",
+            "num_assisted": 100,
+            "visibility": 2,
+        }
+        self.client.force_authenticate(self.user)
+        response = self.client.post(
+            self.url,
+            data=data,
+            format="json",
+        )
+        self.assert_201(response)
+        field_report = models.FieldReport.objects.get(id=response.data["id"])
+        event = field_report.event
+        self.assertIsNotNone(event)
+        # Geography is still copied as usual ...
+        self.assertIn(self.country1, event.countries.all())
+        # ... but the map is hidden by default since the country is under review.
+        self.assertTrue(event.hide_field_report_map)
+
+    def test_event_creation_does_not_hide_map_for_country_not_under_review(self):
+        data = {
+            "countries": [self.country1.id],
+            "dtype": self.disaster_type.id,
+            "summary": "test",
+            "description": "this is a test description",
+            "num_assisted": 100,
+            "visibility": 2,
+        }
+        self.client.force_authenticate(self.user)
+        response = self.client.post(
+            self.url,
+            data=data,
+            format="json",
+        )
+        self.assert_201(response)
+        field_report = models.FieldReport.objects.get(id=response.data["id"])
+        event = field_report.event
+        self.assertIsNotNone(event)
+        self.assertFalse(event.hide_field_report_map)
+
 
 class VisibilityTest(APITestCase):
     def test_country_snippet_visibility(self):

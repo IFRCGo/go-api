@@ -2367,6 +2367,10 @@ class FieldReportSerializer(
         read_only_fields = ("summary",)
 
     def create_event(self, report):
+        # If the field report's country is one of the sensitive countries, hide the event's map.
+        is_review_country = report.countries.filter(
+            pk__in=CountryOfFieldReportToReview.objects.values_list("country_id", flat=True)
+        ).exists()
         event = Event.objects.create(
             name=report.summary,
             dtype=report.dtype,
@@ -2377,6 +2381,7 @@ class FieldReportSerializer(
             auto_generated_external_source=report.external_source or None,
             auto_generated_external_source_id=report.external_source_id or None,
             visibility=report.visibility,
+            hide_field_report_map=is_review_country,
             **{TRANSLATOR_ORIGINAL_LANGUAGE_FIELD_NAME: django_get_language()},
         )
         event.countries.add(*report.countries.all())
