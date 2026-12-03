@@ -1,5 +1,44 @@
 # Changelog
 
+## [v2.0.3](https://github.com/IFRCGo/go-api/compare/v2.0.2..v2.0.3) - 2026-12-03
+### Changes:
+
+#### 🚀  Features
+
+- *(dref)* Use Django Group-based regional focal points for Alerts cc - ([cd17687](https://github.com/IFRCGo/go-api/commit/cd17687502f2545eb6f76340cb82bcc01a31a4c4))
+- *(dref)* Add tester bcc recipients list as env var to Final Report Alerts - ([789a85a](https://github.com/IFRCGo/go-api/commit/789a85ae37ea3cd9c556d85c6ae39e94a1cb075c))
+- *(event)* Hide_field_report_map for critical sensitive countries - ([f491cf8](https://github.com/IFRCGo/go-api/commit/f491cf8b9e07671713d0954e88cefd85602669f0))
+
+#### 🐛 Bug Fixes
+
+- *(api)* Restore country key figure serializer - ([f8673e1](https://github.com/IFRCGo/go-api/commit/f8673e1020477c2cd6c3fd66275cba7e274d24fc))
+- *(es)* Skip merged events when indexing in index_and_notify - ([0fc9026](https://github.com/IFRCGo/go-api/commit/0fc9026167668cde6157ea61e2d32cf884876bf8))
+- *(es)* Use index op to avoid create/update conflicts - ([0936980](https://github.com/IFRCGo/go-api/commit/0936980d7b108c6961ab6624a7c0d248cc01a898))
+- *(notify)* Handle surge alerts without start/end dates - ([187471c](https://github.com/IFRCGo/go-api/commit/187471c51f7fac434734a310df2db73fb0176e11))
+- *(sentry)* Raise sync_molnix max runtime to 90 min - ([820545b](https://github.com/IFRCGo/go-api/commit/820545bc34ce8de354bb0aacd17970e149dc7ad0))
+
+#### 🚜 Refactor
+
+- *(es)* Drop unused is_create param - ([6f8433a](https://github.com/IFRCGo/go-api/commit/6f8433a11749d2159b233eeed1f5ae4c967fdde3))
+- *(notify)* Reuse surge alert name and log indexed event counts - ([023e36a](https://github.com/IFRCGo/go-api/commit/023e36a0b297d4849072fa6e310b5c55aec27d3a))
+
+#### 📚 Documentation
+
+- Update readme and release process - ([28e16d9](https://github.com/IFRCGo/go-api/commit/28e16d9df0a268d15f049d2e7a818f3c2d74b38a))
+
+#### ⚙️ Miscellaneous Tasks
+
+- *(ci)* Bump banjo-action to v0.6.0 and fugit to v0.3.3 ([#2916](https://github.com/IFRCGo/go-api/issues/2916)) - ([d35de25](https://github.com/IFRCGo/go-api/commit/d35de25e48637e463a57b44be7d2da4a856d3f63))
+- *(schema)* Update schema for country key figure - ([6198452](https://github.com/IFRCGo/go-api/commit/6198452aeda0066a00bb3adc4903d6e1fc96a29c))
+
+### 🍻 Pull Requests (5)
+- (#2912) [Fix: sync_molnix timeout, ES index errors, country key figure endpoint](https://github.com/IFRCGo/go-api/pull/2912)
+- (#2914) [Feature/dref final rept alerts fix](https://github.com/IFRCGo/go-api/pull/2914)
+- (#2915) [Docs: update the readme files](https://github.com/IFRCGo/go-api/pull/2915)
+- (#2916) [Chore(ci): bump banjo-action to v0.6.0 and fugit to v0.3.3](https://github.com/IFRCGo/go-api/pull/2916)
+- (#2917) [Feat(event): hide_field_report_map for sensitive countries](https://github.com/IFRCGo/go-api/pull/2917)
+
+
 ## [v2.0.2](https://github.com/IFRCGo/go-api/compare/v2.0.1..v2.0.2) - 2026-12-01
 ### Changes:
 
@@ -75,9 +114,10 @@
 - *(fugit)* Bump to v0.3.1 for release tag listing fix - ([359105c](https://github.com/IFRCGo/go-api/commit/359105cb8a98c1b3af280b4e7dfd278ef641a8dd))
 - *(release)* Start generated changelog after legacy and link it in footer - ([a8e18c4](https://github.com/IFRCGo/go-api/commit/a8e18c4c3c82e028f9b8bf5e05b755fe3fb10a22))
 
-### 🍻 Pull Requests (16)
+### 🍻 Pull Requests (17)
 - (#2760) [Add external source fields in event ](https://github.com/IFRCGo/go-api/pull/2760)
 - (#2893) [Add PotentialFunding ingestion and exposure on Appeal/AppealHistory](https://github.com/IFRCGo/go-api/pull/2893)
+- (#2894) [Feat(per-dashboard): trim the dashboard data and describe it in the schema](https://github.com/IFRCGo/go-api/pull/2894)
 - (#2895) [Chore(deps): bump soupsieve from 2.9.2 to 4.0](https://github.com/IFRCGo/go-api/pull/2895)
 - (#2896) [Chore(deps): bump dnspython from 2.9.0 to 2.9.2](https://github.com/IFRCGo/go-api/pull/2896)
 - (#2897) [Chore(release): set up versioned releases and generated changelog](https://github.com/IFRCGo/go-api/pull/2897)
