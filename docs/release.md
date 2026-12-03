@@ -1,7 +1,7 @@
 # Release process
 
-- `develop` is the only long-lived branch. Staging follows `develop` builds.
-- Production only runs **tagged releases** (`vX.Y.Z`).
+- `develop` is the only long-lived branch.
+- Staging and production both run **tagged releases** (`vX.Y.Z`). A tag goes to staging first, then to production.
 - A hotfix is a branch created from the production tag, released as a patch version.
 
 ## What gets published
@@ -9,17 +9,17 @@
 Every push to `develop` and every `v*.*.*` tag runs [`.github/workflows/helm-publish.yaml`](../.github/workflows/helm-publish.yaml)
 (tests run first; nothing is published if they fail).
 
-| Trigger          | Docker image                                | Helm chart (`oci://ghcr.io/ifrcgo`) | GitHub Release |
-| ---------------- | ------------------------------------------- | ----------------------------------- | -------------- |
-| push `develop`   | `ghcr.io/ifrcgo/go-api:develop.c<sha7>`     | `ifrcgo-helm:<X.Y.Z>-develop.c<sha7>` | no           |
-| push tag `vX.Y.Z`| `ghcr.io/ifrcgo/go-api:vX.Y.Z.c<sha7>`      | `ifrcgo-helm:X.Y.Z-<sha7>`          | yes (`vX.Y.Z`) |
+| Trigger           | Docker image                            | Helm chart (`oci://ghcr.io/ifrcgo`)   | GitHub Release |
+| ----------------- | --------------------------------------- | ------------------------------------- | -------------- |
+| push `develop`    | `ghcr.io/ifrcgo/go-api:develop.c<sha7>` | `ifrcgo-helm:<X.Y.Z>-develop.c<sha7>` | no             |
+| push tag `vX.Y.Z` | `ghcr.io/ifrcgo/go-api:vX.Y.Z.c<sha7>`  | `ifrcgo-helm:X.Y.Z-<sha7>`            | yes (`vX.Y.Z`) |
 
 The chart version comes from `deploy/helm/Chart.yaml`, which `release.sh` bumps.
 The exact chart version to deploy is shown at the top of each GitHub Release.
 
 > [!NOTE]
 > Branches containing a `/` (e.g. `project/*`) publish to a separate chart
-> (`ifrcgo-dev-helm`) and image (`go-api-dev`). Don't deploy these to production.
+> (`ifrcgo-dev-helm`) and image (`go-api-dev`). Don't deploy these to staging or production.
 
 ## Commit messages
 
@@ -34,7 +34,15 @@ Changes before the generated changelog (releases up to `1.1.509` and its "Unrele
 
 ## Prerequisites (release manager)
 
-- [`typos`](https://github.com/crate-ci/typos), [`git-cliff`](https://git-cliff.org/docs/installation/), [`semver`](https://github.com/fsaintjacques/semver-tool)
+- [`typos`](https://github.com/crate-ci/typos), [`git-cliff`](https://git-cliff.org/docs/installation/)
+- [`semver`](https://www.npmjs.com/package/semver) on your `PATH`, since `release.sh` calls it directly:
+  ```bash
+  # Install
+  npm install -g semver
+
+  # Check: prints 1.3.0 for a valid version
+  npx semver v1.3.0
+  ```
 - [`gh`](https://cli.github.com/), logged in (`gh auth login`)
 - GPG-signed tags (`git config tag.gpgSign true`), since `release.sh` verifies the tag
 - Run from a normal clone (not a git worktree) with the `fugit` submodule checked out:
@@ -52,9 +60,13 @@ git push origin develop   # push the "chore(release): prepare for v1.3.0" commit
 Then deploy:
 
 1. Copy the chart version from the GitHub Release (e.g. `1.3.0-abc1234`).
-2. Open a PR in [go-deploy](https://github.com/IFRCGo/go-deploy) updating `targetRevision` in
-   `applications/argocd/production/applications/go-api.yaml`.
-3. Merge after review. ArgoCD syncs production.
+2. **Staging:** open a PR in [go-deploy](https://github.com/IFRCGo/go-deploy) updating `targetRevision` in
+   `applications/argocd/staging/applications/go-api.yaml`. Merge after review. ArgoCD syncs staging.
+3. Check the release on staging.
+4. **Production:** open a second go-deploy PR with the same chart version in
+   `applications/argocd/production/applications/go-api.yaml`. Merge after review. ArgoCD syncs production.
+
+See [go-deploy.md](./go-deploy.md) for ArgoCD access and sync details.
 
 ## Hotfix
 
@@ -74,16 +86,15 @@ git push origin hotfix/<short-name>
    ./release.sh                                 # bump patch version, e.g. v1.3.1 (confirm the "not on develop" prompt)
    git push origin v1.3.1 hotfix/<short-name>
    ```
-3. Deploy the chart version from the `v1.3.1` GitHub Release to production via a go-deploy PR.
+3. Deploy the chart version from the `v1.3.1` GitHub Release to staging, then production, via go-deploy PRs.
 4. Merge the hotfix PR into `develop` (resolve `CHANGELOG.md` / version conflicts by keeping `develop`'s
    version lines).
 
 Use a `-devN` suffix (e.g. `v1.3.1-dev0`) to publish a pre-release that can be tried on staging first.
 
-
 ## Rollback
 
-Revert the go-deploy commit to go back to the previous chart version.
+Revert the go-deploy commit for that environment to go back to the previous chart version.
 
 > [!WARNING]
 > Rollback does **not** reverse database migrations. Keep migrations backward compatible
