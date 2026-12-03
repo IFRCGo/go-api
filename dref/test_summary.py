@@ -454,9 +454,8 @@ class DrefSummarySectionFailureTest(TestCase):
         self.assertEqual(target_word_count(1364), 546)
         self.assertEqual(target_word_count(10000), 4000)
         self.assertIsNone(target_word_count(1))
-        self.assertEqual(target_word_count(1364, "lessons_learned"), 546)
 
-        self.assertIn("no more than about 546 words", build_section_prompt("challenges_identified", {"a": "b"}, 546))
+        self.assertIn("no more than about 150 words", build_section_prompt("challenges_identified", {"a": "b"}, 150))
         self.assertNotIn("no more than about", build_section_prompt("challenges_identified", {"a": "b"}, None))
 
     def test_situational_overview_target_is_capped(self):
@@ -467,8 +466,8 @@ class DrefSummarySectionFailureTest(TestCase):
         self.assertIn("up to 3", prompt)
         self.assertIn("no more than about 250 words", prompt)
 
-    def test_strategy_and_people_sections_are_a_single_paragraph(self):
-        for section in ("operational_strategy", "people_centered_approach"):
+    def test_single_paragraph_sections(self):
+        for section in ("operational_strategy", "people_centered_approach", "challenges_identified", "lessons_learned"):
             self.assertEqual(target_word_count(1364, section), 150)
             prompt = build_section_prompt(section, {"a": "b"}, 150)
             self.assertIn("Write exactly one concise, well-structured paragraph.", prompt)
