@@ -37,6 +37,11 @@ GEC_CODES = GECCode.objects.select_related("country").all()
 class Command(BaseCommand):
     help = "Add new entries from Access database file"
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Collected by parse_country() so missing-country cases are surfaced in the cron job log (Django Admin).
+        self.country_warnings = []
+
     def generate_numeric_aid(self, app_code):
         """Generate a deterministic numeric identifier from APP_code using ASCII positional encoding."""
         if not app_code:
@@ -203,9 +208,20 @@ class Command(BaseCommand):
         dtype = DisasterType.objects.get(name=disaster_name)
         return dtype
 
-    def parse_country(self, gec_code, country_name):
+    def warn_country_not_found(self, appeal_code, gec_code, country_name):
+        gec_code_display = gec_code or "(empty)"
+        country_name_display = country_name or "(empty)"
+        warning = (
+            f"Appeal {appeal_code}: could not find Country with GEC code '{gec_code_display}' "
+            f"OR country name '{country_name_display}'. Defaulting to IFRC."
+        )
+        logger.warning(warning)
+        self.country_warnings.append(warning)
+
+    def parse_country(self, gec_code, country_name, appeal_code=None):
         if not gec_code:
             # FIXME: Defaulting to IFRC for now, should handle missing country more gracefully
+            self.warn_country_not_found(appeal_code, gec_code, country_name)
             return Country.objects.filter(name__iexact="IFRC").first()
 
         if ";" in gec_code:
@@ -228,7 +244,7 @@ class Command(BaseCommand):
             country = Country.objects.filter(name__iexact=country_name).first()
 
         if not country:
-            logger.warning(f"Could not find Country with: {gec_code} OR {country_name}")
+            self.warn_country_not_found(appeal_code, gec_code, country_name)
             country = Country.objects.filter(name__iexact="IFRC").first()
 
         return country
@@ -245,7 +261,7 @@ class Command(BaseCommand):
         # get the country mapping
         gec_code = r["GEC_code"]
         country_name = r["OSC_name"]
-        country = self.parse_country(gec_code, country_name)
+        country = self.parse_country(gec_code, country_name, appeal_code=r["APP_code"])
 
         # get the region mapping, using the country if possible
         if country is not None and country.region is not None:
@@ -346,6 +362,7 @@ class Command(BaseCommand):
     @sentry_cron_monitor(SentryMonitor.INGEST_APPEALS)
     def handle(self, *args, **options):
         logger.info("Starting appeals ingest")
+        self.country_warnings = []
         start_appeals_count = Appeal.objects.all().count()
         try:
             new, modified = self.get_new_or_modified_appeals()
@@ -399,6 +416,9 @@ class Command(BaseCommand):
 
         if errors:
             create_cron_record(CRON_NAME, "\n".join(errors), CronJobStatus.WARNED, len(errors))
+
+        if self.country_warnings:
+            create_cron_record(CRON_NAME, "\n".join(self.country_warnings), CronJobStatus.WARNED, len(self.country_warnings))
 
         appeals_count = Appeal.objects.all().count()
         logger.info(f"{num_created} appeal{'s' if num_created > 1 else ''} created")
