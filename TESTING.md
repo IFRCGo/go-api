@@ -1,21 +1,14 @@
 # Testing
 
-## Snapshot Testing
-
-### Commands
+## Running tests
 
 Run tests using `docker compose run --rm test`
 
-The above command executes tests defined in the `tests.py` files and compares
-the API responses with the snapshots saved in the `snapshots/snap_tests.py`
-files.
+The above command runs the tests defined in the `tests.py` and `test_*.py`
+files with pytest.
 
-To update the snapshots of the API responses, execute
-`docker compose run --rm test_snapshot_update`
-
-The above command updates the `snapshots/snap_tests.py` files with the API
-responses of the tests defined in the `tests.py` files. Do **NOT** manually edit
-the contents of the `snapshots/` folders.
+To run a single file or test, pass it to pytest:
+`docker compose run --rm serve pytest deployments/tests.py -k TestProjectAPI`
 
 ## How to write a test case?
 
@@ -60,28 +53,28 @@ class ExampleFactory(factory.django.DjangoModelFactory):
 Now we are ready to write test cases for API endpoints involving `ExampleModel`.
 
 A real-world factory is
-[`ProjectFactory`](./deployments/factories/project.py#L12) which is used to
-create instances of the [`Project`](./deployments/models.py#L310) model.
+[`ProjectFactory`](./deployments/factories/project.py) which is used to
+create instances of the [`Project`](./deployments/models.py) model.
 
 ### Test case for `list` API
 
 For `list` test cases we make a `GET` request,
 
 ```python
-class TestExampleAPI(TestCase):
+class TestExampleAPI(APITestCase):
     def test_example_list(self):
         # submit list request
         response = self.client.get("/api/v2/example/")
 
         # check response
         self.assertEqual(response.status_code, 200)
-        self.assertMatchSnapshot(json.loads(response.content))
+        self.assertEqual(response.json()["count"], 0)
 ```
 
 The `test_example_list` test case calls the `GET /api/v2/example/` endpoint. It
-checks for the response status code using `assetEqual` and response body using
-`assertMatchSnapshot` and `json.loads` (only if the expected response is in JSON
-format).
+checks the response status code and the parts of the response body that matter
+for the behaviour under test. Avoid asserting every field, so tests do not break
+on unrelated serializer changes.
 
 By default, the test run starts with an empty database. So `test_example_list`
 will always return an empty list.
@@ -94,14 +87,15 @@ function on `ExampleFactory` to create an instance of `ExampleModel`,
 ```python
 def test_example_list_one(self):
     # create instance
-    ExampleFactory.create()
+    example = ExampleFactory.create()
 
     # submit list request
     response = self.client.get("/api/v2/example/")
 
     # check response
     self.assertEqual(response.status_code, 200)
-    self.assertMatchSnapshot(json.loads(response.content))
+    self.assertEqual(response.json()["count"], 1)
+    self.assertEqual(response.json()["results"][0]["id"], example.id)
 ```
 
 To create multiple instances, call the
@@ -112,10 +106,9 @@ function.
 
 We create an instance of `ExampleModel` to submit to the `POST` endpoint,
 
-`create` endpoints require user authentication. Authentication is possible via
-the
-[`force_login`](https://docs.djangoproject.com/en/3.1/topics/testing/tools/#django.test.Client.force_login)
-function.
+`create` endpoints require user authentication. Use the `authenticate` helper
+from [`main/test_case.py`](./main/test_case.py), which sets a token for the
+given user.
 
 ```python
 def test_example_create(self):
@@ -125,16 +118,14 @@ def test_example_create(self):
 
     # authenticate
     new_user = UserFactory.create()
-    self.client.force_login(new_user)
+    self.authenticate(new_user)
 
     # submit create request
-    response = self.client.post(
-        "/api/v2/example/", new_example, content_type="application/json"
-    )
+    response = self.client.post("/api/v2/example/", new_example, format="json")
 
     # check response
     self.assertEqual(response.status_code, 201)
-    self.assertMatchSnapshot(json.loads(response.content))
+    self.assertEqual(response.json()["name"], new_name)
     self.assertTrue(ExampleModel.objects.get(name=new_name))
 ```
 
@@ -145,31 +136,16 @@ object is created as a result of the POST request.
 Using methods used in the above examples, test cases can be written for
 `update`, `read` and `delete` endpoints.
 
-### Reproducible Randomness
-
-Although our factories generate random attributes, we require the API response
-to be exactly the same at each run to have comparable snapshots.
-
-Reproducibility is achieved by
-[setting a random seed](./deployments/tests.py#L21),
-[using mocks](./deployments/tests.py#L23-L26) and
-[resetting the database](./deployments/tests.py#L20)
-[before executing each test](./deployments/tests.py#L19).
-
-An example of a real-world snapshot test is defined for
-[`TestProjectAPI`](./deployments/tests.py#L17).
+A real-world example is [`TestProjectAPI`](./deployments/tests.py).
 
 ## Test Coverage
 
 Run `docker compose run --rm coverage_report` to view a report of the lines of
-code executed to run the tests. Report includes coverage of both the
-snapshottests and drf tests.
+code executed to run the tests.
 
 For a line-by-line coverage report run `docker compose run --rm coverage_html`
 and view `htmlcov/index.html` in a browser.
 
 ## References
 
-1. https://github.com/syrusakbary/snapshottest
-2. https://medium.com/analytics-vidhya/factoryboy-usage-cd0398fd11d2
-3. https://factoryboy.readthedocs.io/en/latest/recipes.html#using-reproducible-randomness
+1. https://medium.com/analytics-vidhya/factoryboy-usage-cd0398fd11d2

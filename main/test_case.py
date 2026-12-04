@@ -1,14 +1,7 @@
-import datetime
-from unittest import mock
-
-import factory.random
 import haystack
-import pytz
-import snapshottest.django as django_snapshottest
 from django.conf import settings
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
-from django.core import management
 from django.db import DEFAULT_DB_ALIAS, connections
 from django.test import override_settings
 from rest_framework import status, test
@@ -182,30 +175,6 @@ class APITestCase(GoAPITestMixin, test.APITestCase):
         self.set_up_seed()
 
     def tearDown(self):
-        super().tear_down_haystack()
-        super().tearDown()
-
-
-@override_settings(
-    SUSPEND_SIGNALS=True,
-    HAYSTACK_CONNECTIONS=TEST_HAYSTACK_CONNECTIONS,
-    CACHES=TEST_CACHES,
-    AUTO_TRANSLATION_TRANSLATOR="lang.translation.DummyTranslator",
-)
-class SnapshotTestCase(GoAPITestMixin, django_snapshottest.TestCase):
-    maxDiff = None
-
-    def setUp(self):
-        self.set_up_haystack()
-        super().setUp()
-        management.call_command("flush", "--no-input")
-        factory.random.reseed_random(42)
-        self.set_up_seed()
-        self.patcher = mock.patch("django.utils.timezone.now")
-        self.patcher.start().return_value = datetime.datetime(2008, 1, 1, 0, 0, 0, 123456, tzinfo=pytz.UTC)
-
-    def tearDown(self):
-        self.patcher.stop()
         super().tear_down_haystack()
         super().tearDown()
 

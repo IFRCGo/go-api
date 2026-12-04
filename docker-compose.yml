@@ -239,11 +239,6 @@ services:
     command: pytest --durations=10
     profiles: [cli]
 
-  test_snapshot_update:
-    <<: *base_server_setup
-    command: python manage.py test -k --snapshot-update
-    profiles: [cli]
-
   testr:
     <<: *base_server_setup
     command: pytest --reuse-db --durations=10 -s
