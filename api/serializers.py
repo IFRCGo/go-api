@@ -86,6 +86,7 @@ from .models import (
     Source,
     SupportedActivity,
     UserCountry,
+    VisibilityChoices,
 )
 
 
@@ -2391,7 +2392,20 @@ class FieldReportSerializer(
         report.event = event
         report.save(update_fields=["event"])
 
+    def validate_review_country_visibility(self, data):
+        countries = data.get("countries")
+        if countries is None:
+            countries = self.instance.countries.all() if self.instance else []
+        visibility = data.get("visibility", getattr(self.instance, "visibility", None))
+        if visibility == VisibilityChoices.IFRC_NS:
+            return
+        if CountryOfFieldReportToReview.objects.filter(country__in=countries).exists():
+            raise serializers.ValidationError(
+                {"visibility": f"Only '{VisibilityChoices.IFRC_NS.label}' visibility is allowed for countries under review."}
+            )
+
     def validate(self, data):
+        self.validate_review_country_visibility(data)
         # Set RecentAffected according to the sent _affected key – see (¤) in other code parts
         if "status" in data and data["status"] == FieldReport.Status.EW:  # Early Warning
             if "num_potentially_affected" in data:
