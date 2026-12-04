@@ -1,5 +1,4 @@
 import datetime
-import json
 from io import BytesIO
 from unittest import mock
 
@@ -37,105 +36,80 @@ from deployments.models import (
     Personnel,
     ProgrammeTypes,
     Project,
-    Statuses,
     VisibilityCharChoices,
 )
-from main.test_case import APITestCase, SnapshotTestCase
+from main.test_case import APITestCase
 
 from .factories.personnel import PersonnelDeploymentFactory, PersonnelFactory
 
 
-class TestProjectAPI(SnapshotTestCase):
-    def test_project_list_zero(self):
-        # submit list request
-        response = self.client.get("/api/v2/project/")
+class TestProjectAPI(APITestCase):
+    def _create_projects(self, count=1, **kwargs):
+        _country = country.CountryFactory(name="country-1", society_name="society-name-1")
+        district1 = district.DistrictFactory(country=_country, name="district-1", code="dct1")
+        district2 = district.DistrictFactory(country=_country, name="district-2", code="dct2")
+        dtype = DisasterTypeFactory(name="disaster-type-1", summary="summary")
+        event = EventFactory(
+            countries=[_country.id],
+            slug="event-slug",
+            districts=[district1.id, district2.id],
+            dtype=dtype,
+            name="event-1",
+        )
+        self.primary_sector = SectorFactory(title="sect-1", order=1)
+        self.secondary_sectors = [
+            SectorTagFactory(title="sec-tag-1", order=2),
+            SectorTagFactory(title="sec-tag-2", order=3),
+        ]
+        self.project_country = _country
+        self.project_districts = [district1, district2]
+        return ProjectFactory.create_batch(
+            count,
+            name="project-1",
+            project_districts=self.project_districts,
+            budget_amount=100000,
+            primary_sector=self.primary_sector,
+            event=event,
+            regional_project=RegionalProjectFactory(name="regional-project-1"),
+            secondary_sectors=self.secondary_sectors,
+            dtype=dtype,
+            visibility=VisibilityCharChoices.PUBLIC,
+            project_country=_country,
+            reporting_ns=_country,
+            programme_type=ProgrammeTypes.BILATERAL,
+            operation_type=OperationTypes.EMERGENCY_OPERATION,
+            **kwargs,
+        )
 
-        # check response
+    def test_project_list_zero(self):
+        response = self.client.get("/api/v2/project/")
         self.assert_200(response)
-        self.assertMatchSnapshot(json.loads(response.content))
+        self.assertEqual(response.json()["count"], 0)
+        self.assertEqual(response.json()["results"], [])
 
     def test_project_list_one(self):
-        # create instance
-        _country = country.CountryFactory(name="country-1", society_name="society-name-1")
-        sct = SectorFactory(title="sect-1", order=1)
-        sct_1 = SectorTagFactory(title="sec-tag-1", order=2)
-        sct_2 = SectorTagFactory(title="sec-tag-2", order=3)
-        district1 = district.DistrictFactory(country=_country, name="district-1", code="dct1")
-        district2 = district.DistrictFactory(country=_country, name="district-2", code="dct2")
-        dtype = DisasterTypeFactory(name="disaster-type-1", summary="summary")
-        regional_project = RegionalProjectFactory(name="regional-project-1")
-        event = EventFactory(
-            countries=[_country.id],
-            slug="event-slug",
-            districts=[district1.id, district2.id],
-            dtype=dtype,
-            name="event-1",
-        )
-        ProjectFactory.create(
-            name="project-1",
-            project_districts=[district1, district2],
-            budget_amount=100000,
-            primary_sector=sct,
-            event=event,
-            regional_project=regional_project,
-            secondary_sectors=[sct_1, sct_2],
-            dtype=dtype,
-            visibility=VisibilityCharChoices.PUBLIC,
-            project_country=_country,
-            reporting_ns=_country,
-            status=Statuses.COMPLETED,
-            programme_type=ProgrammeTypes.BILATERAL,
-            operation_type=OperationTypes.EMERGENCY_OPERATION,
-        )
+        (project,) = self._create_projects()
 
-        # submit list request
         response = self.client.get("/api/v2/project/")
-
-        # check response
         self.assert_200(response)
-        self.assertMatchSnapshot(json.loads(response.content))
+        data = response.json()
+        self.assertEqual(data["count"], 1)
+        result = data["results"][0]
+        self.assertEqual(result["id"], project.id)
+        self.assertEqual(result["name"], "project-1")
+        self.assertEqual(result["project_country"], self.project_country.id)
+        self.assertEqual(sorted(result["project_districts"]), sorted(d.id for d in self.project_districts))
+        self.assertEqual(result["primary_sector"], self.primary_sector.id)
+        self.assertEqual(sorted(result["secondary_sectors"]), sorted(s.id for s in self.secondary_sectors))
 
     def test_project_list_two(self):
-        # create instances
-        _country = country.CountryFactory(name="country-1", society_name="society-name-1")
-        sct = SectorFactory(title="sect-1", order=1)
-        sct_1 = SectorTagFactory(title="sec-tag-1", order=2)
-        sct_2 = SectorTagFactory(title="sec-tag-2", order=3)
-        district1 = district.DistrictFactory(country=_country, name="district-1", code="dct1")
-        district2 = district.DistrictFactory(country=_country, name="district-2", code="dct2")
-        dtype = DisasterTypeFactory(name="disaster-type-1", summary="summary")
-        regional_project = RegionalProjectFactory(name="regional-project-1")
-        event = EventFactory(
-            countries=[_country.id],
-            slug="event-slug",
-            districts=[district1.id, district2.id],
-            dtype=dtype,
-            name="event-1",
-        )
-        ProjectFactory.create_batch(
-            2,
-            name="project-1",
-            project_districts=[district1, district2],
-            budget_amount=100000,
-            primary_sector=sct,
-            event=event,
-            regional_project=regional_project,
-            secondary_sectors=[sct_1, sct_2],
-            dtype=dtype,
-            visibility=VisibilityCharChoices.PUBLIC,
-            project_country=_country,
-            reporting_ns=_country,
-            status=Statuses.COMPLETED,
-            programme_type=ProgrammeTypes.BILATERAL,
-            operation_type=OperationTypes.EMERGENCY_OPERATION,
-        )
+        projects = self._create_projects(count=2)
 
-        # submit list request
         response = self.client.get("/api/v2/project/")
-
-        # check response
         self.assert_200(response)
-        self.assertMatchSnapshot(json.loads(response.content))
+        data = response.json()
+        self.assertEqual(data["count"], 2)
+        self.assertEqual({r["id"] for r in data["results"]}, {p.id for p in projects})
 
     def test_project_create(self):
         # authenticate
@@ -180,238 +154,136 @@ class TestProjectAPI(SnapshotTestCase):
         self.assertTrue(Project.objects.get(name=new_project_name))
 
     def test_project_read(self):
-        # create instance
-        _country = country.CountryFactory(name="country-1", society_name="society-name-1")
-        sct = SectorFactory(title="sect-1", order=1)
-        sct_1 = SectorTagFactory(title="sec-tag-1", order=2)
-        sct_2 = SectorTagFactory(title="sec-tag-2", order=3)
-        district1 = district.DistrictFactory(country=_country, name="district-1", code="dct1")
-        district2 = district.DistrictFactory(country=_country, name="district-2", code="dct2")
-        dtype = DisasterTypeFactory(name="disaster-type-1", summary="summary")
-        regional_project = RegionalProjectFactory(name="regional-project-1")
-        event = EventFactory(
-            countries=[_country.id],
-            slug="event-slug",
-            districts=[district1.id, district2.id],
-            dtype=dtype,
-            name="event-1",
-        )
-        new_project = ProjectFactory.create(
-            name="project-1",
-            project_districts=[district1, district2],
-            budget_amount=100000,
-            primary_sector=sct,
-            event=event,
-            regional_project=regional_project,
-            secondary_sectors=[sct_1, sct_2],
-            dtype=dtype,
-            visibility=VisibilityCharChoices.PUBLIC,
-            project_country=_country,
-            reporting_ns=_country,
-            status=Statuses.COMPLETED,
-            programme_type=ProgrammeTypes.BILATERAL,
-            operation_type=OperationTypes.EMERGENCY_OPERATION,
-        )
+        (project,) = self._create_projects()
 
-        # submit read request
-        response = self.client.get(f"/api/v2/project/{new_project.pk}/")
-
-        # check response
+        response = self.client.get(f"/api/v2/project/{project.pk}/")
         self.assert_200(response)
-        self.assertMatchSnapshot(json.loads(response.content))
+        data = response.json()
+        self.assertEqual(data["id"], project.id)
+        self.assertEqual(data["name"], "project-1")
+        self.assertEqual(data["event"], project.event_id)
+        self.assertEqual(data["primary_sector_display"], "sect-1")
+        self.assertEqual(sorted(data["secondary_sectors_display"]), ["sec-tag-1", "sec-tag-2"])
+        self.assertEqual(
+            sorted(d["name"] for d in data["project_districts_detail"]),
+            ["district-1", "district-2"],
+        )
 
     def test_project_update(self):
-        # create instance
-        _country = country.CountryFactory(name="country-1", society_name="society-name-1")
-        sct = SectorFactory(title="sect-1", order=1)
-        sct_1 = SectorTagFactory(title="sec-tag-1", order=2)
-        sct_2 = SectorTagFactory(title="sec-tag-2", order=3)
-        district1 = district.DistrictFactory(country=_country, name="district-1", code="dct1")
-        district2 = district.DistrictFactory(country=_country, name="district-2", code="dct2")
-        dtype = DisasterTypeFactory(name="disaster-type-1", summary="summary")
-        regional_project = RegionalProjectFactory(name="regional-project-1")
-        event = EventFactory(
-            countries=[_country.id],
-            slug="event-slug",
-            districts=[district1.id, district2.id],
-            dtype=dtype,
-            name="event-1",
-        )
-        new_project = ProjectFactory.create(
-            name="project-1",
-            project_districts=[district1, district2],
-            budget_amount=100000,
-            primary_sector=sct,
-            event=event,
-            regional_project=regional_project,
-            secondary_sectors=[sct_1, sct_2],
-            dtype=dtype,
-            visibility=VisibilityCharChoices.PUBLIC,
-            project_country=_country,
-            reporting_ns=_country,
-            status=Statuses.COMPLETED,
-            programme_type=ProgrammeTypes.BILATERAL,
-            operation_type=OperationTypes.EMERGENCY_OPERATION,
-        )
-
-        # authenticate
+        (project,) = self._create_projects()
         self.authenticate()
 
         new_project = pydash.omit(
-            new_project,
+            project,
             ["_state", "modified_at", "user", "event", "dtype", "regional_project"],
         )
-        # update project name
         new_project_name = "Mock Project for Update API Test"
-        new_country = country.CountryFactory(
-            name="country-2",
-            society_name="society-name-2",
-            iso="Te",
-            iso3="frj",
-        )
-        new_district = district.DistrictFactory(
-            country=new_country,
-            name="district-3",
-            code="dct3",
-        )
+        new_country = country.CountryFactory(name="country-2", society_name="society-name-2")
+        new_district = district.DistrictFactory(country=new_country, name="district-3", code="dct3")
         new_project["name"] = new_project_name
         new_project["reporting_ns"] = new_country.id
         new_project["project_country"] = new_country.id
         new_project["event"] = new_project["event_id"]
         new_project["project_districts"] = [new_district.id]
-        new_project["primary_sector"] = sct.id
+        new_project["primary_sector"] = self.primary_sector.id
 
-        # submit update request
-        response = self.client.put(f"/api/v2/project/{new_project['id']}/", new_project, format="json")
-
-        # check response
+        response = self.client.put(f"/api/v2/project/{project.id}/", new_project, format="json")
         self.assert_200(response)
-        self.assertMatchSnapshot(json.loads(response.content))
-        self.assertTrue(Project.objects.get(name=new_project_name))
+        data = response.json()
+        self.assertEqual(data["name"], new_project_name)
+        self.assertEqual(data["project_country"], new_country.id)
+        self.assertEqual(data["project_districts"], [new_district.id])
+        self.assertEqual(data["modified_by"], self.user.id)
+
+        project.refresh_from_db()
+        self.assertEqual(project.name, new_project_name)
+        self.assertEqual(project.project_country_id, new_country.id)
+        self.assertEqual(list(project.project_districts.values_list("id", flat=True)), [new_district.id])
 
     def test_project_delete(self):
-        # create instance
         sct = SectorFactory()
         new_project = ProjectFactory.create(visibility=VisibilityCharChoices.PUBLIC, primary_sector=sct)
-
-        # authenticate
         self.authenticate()
 
-        # submit delete request
-        response = self.client.delete("/api/v2/project/{}/".format(new_project.pk))
-
-        # check response
+        response = self.client.delete(f"/api/v2/project/{new_project.pk}/")
         self.assert_204(response)
-        self.assertMatchSnapshot(response.content)
-        self.assertFalse(Project.objects.count())
+        self.assertFalse(Project.objects.exists())
+
+    def _assert_csv(self, response, expected_rows):
+        self.assert_200(response)
+        self.assertIn("text/csv", response["Content-Type"])
+        rows = response.content.decode("utf-8").strip().splitlines()
+        # header + data rows
+        self.assertEqual(len(rows), expected_rows + 1)
 
     def test_personnel_csv_api(self):
-        [PersonnelFactory() for i in range(10)]
-        # originally it was so rich. TODO: instead of Personnel fields manually create new ones.
-        # country_from,country_to,deployment.comments,deployment.country_deployed_to.id,deployment.country_deployed_to.iso,deployment.country_deployed_to.iso3,deployment.country_deployed_to.name,deployment.country_deployed_to.society_name,deployment.event_deployed_to,deployment.id,end_date,id,is_active,molnix_id,molnix_language,molnix_modality,molnix_operation,molnix_region,molnix_role_profile,molnix_scope,molnix_sector,name,role,start_date,type\r
-        # ,,,1,gw,wMq,country-OhbVrpoiVgRVIfLBcbfnoGMbJmTPSIAoCLrZaWZkSBvrjnWvgf,society-name-ZcUDIhyfJsONxKmTecQoXsfogyrDOxkxwnQrSRPeMOkIUpkDyr,,1,,1,True,,,,,,,,,,,,\r
-        # ,,,2,Eb,NJu,country-VAlmiYIxHGrkqEZsVvZhDejWoRURzZJxfYzaqIhDxRVRqLyOxg,society-name-NoPeODStPAhicctFhgpIiyDxQVSIALVUjAPgFNArcSxnCCpxgR,,2,,2,True,,,,,,,,,,,,\r
-        # ,,,3,Os,xNo,country-RWmlNOzBGufzQgliEupaqypCWrvtLUKaqPxSpdQhDtkzRGTXtS,society-name-oiEjDVMxASJEWIZQnWpRWMYfHCHTxeKhdJGmKIjkuHChRnTLFf,,3,,3,True,,,,,,,,,,,,\r
-        # ,,,4,TS,Mcn,country-GiOzeLKdBQipsquZzSVuuCroemiXXLgjgkCDuAhIwXnCtDqhfk,society-name-ujfTpwzGdRtqlbzCJVJpgDgZYihadXoimzxROPfLLqebemPCZi,,4,,4,True,,,,,,,,,,,,\r
-        # ,,,5,Pe,VRj,country-PNNpcRuyYhyqIUsbHXxGZGCFcsPmuGfgkXIIaOenQOXnRBgnIS,society-name-bDTvcfedlYqJeKoqAyCOzBubyRhIaPUNeWVLcSewGgsYRtMfsW,,5,,5,True,,,,,,,,,,,,\r
-        # ,,,6,oB,sYz,country-gMPtcUZKyfXdXvwBAhXoVPMaOXOydtHcuIKjuGSojdRUzCWMKG,society-name-jivfEKVdJzqfzGBXSiWiEJmFzPKmJNVHpperXBuRKfhQABxwmu,,6,,6,True,,,,,,,,,,,,\r
-        # ,,,7,Zm,BvZ,country-YUczhnZPQHDRIjVLoecVjFPbENcpSPialOdtYgDNkLeghFMZNo,society-name-VRzuhRKIiuYnWcLlvehrjWAkSxJkCpLcigYONyXkbFfaalfTPL,,7,,7,True,,,,,,,,,,,,\r
-        # ,,,8,TH,BXD,country-MRAYuCEViqlRLuZsmfAxlzyKobbJPNOofDmqSkdzNBMqjfxkKh,society-name-RFhoTnmYrsVFyiBnMnsURmAlAYjbsqpNCpxLRPDfaEiuSzRnTy,,8,,8,True,,,,,,,,,,,,\r
-        # ,,,9,ax,aew,country-BwmmOmYevmQESSDMSvLKvNtAvkgDYcFoaOoSoDNnpEVXvZVynz,society-name-bJhjsCmOLWxcbmmsloqUlvJplmblqgbRiyPYhvntDpxZxQkHZN,,9,,9,True,,,,,,,,,,,,\r
-        # ,,,10,bM,per,country-niMJnLwriUNBeJqqyPkzDfqRBSjIneOUrOSPmTxKQPGMkAjuYB,society-name-hIhRJAevOfxvXrjZoragyoygYhlHUtLZFgHwSKsJrMgdkuWylw,,10,,10,True,,,,,,,,,,,,\r
-
-        url = "/api/v2/personnel/?format=csv"
-        # Also unaunthenticated user can use this, but without names:
-        # resp = self.client.get(url)
-        # self.assert_401(resp)
-
+        PersonnelFactory.create_batch(10)
         self.authenticate()
-        resp = self.client.get(url)
-        self.assert_200(resp)
-        self.assertMatchSnapshot(resp.content.decode("utf-8"))
+        self._assert_csv(self.client.get("/api/v2/personnel/?format=csv"), 10)
 
     def test_project_csv_api(self):
-        _country = country.CountryFactory(name="country-1", society_name="society-name-1")
-        sct = SectorFactory(title="sect-1", order=1)
-        sct_1 = SectorTagFactory(title="sec-tag-1", order=2)
-        sct_2 = SectorTagFactory(title="sec-tag-2", order=3)
-        district1 = district.DistrictFactory(country=_country, name="district-1", code="dct1")
-        district2 = district.DistrictFactory(country=_country, name="district-2", code="dct2")
-        dtype = DisasterTypeFactory(name="disaster-type-1", summary="summary")
-        regional_project = RegionalProjectFactory(name="regional-project-1")
-        event = EventFactory(
-            countries=[_country.id],
-            slug="event-slug",
-            districts=[district1.id, district2.id],
-            dtype=dtype,
-            name="event-1",
-        )
-        ProjectFactory.create_batch(
-            10,
-            name="project-1",
-            project_districts=[district1, district2],
-            budget_amount=100000,
-            primary_sector=sct,
-            event=event,
-            regional_project=regional_project,
-            secondary_sectors=[sct_1, sct_2],
-            dtype=dtype,
-            visibility=VisibilityCharChoices.PUBLIC,
-            project_country=_country,
-            reporting_ns=_country,
-            status=Statuses.COMPLETED,
-            programme_type=ProgrammeTypes.BILATERAL,
-            operation_type=OperationTypes.EMERGENCY_OPERATION,
-        )
-
-        url = "/api/v2/project/?format=csv"
-        resp = self.client.get(url)
-        self.assert_200(resp)
-        self.assertMatchSnapshot(resp.content.decode("utf-8"))
+        self._create_projects(count=10)
+        self._assert_csv(self.client.get("/api/v2/project/?format=csv"), 10)
 
     def test_global_project_api(self):
+        today = datetime.date.today()
         country_1 = country.CountryFactory()
         country_2 = country.CountryFactory()
         ns_1 = country.CountryFactory()
         ns_2 = country.CountryFactory()
-        c1_district1 = district.DistrictFactory(country=country_1)
-        c1_district2 = district.DistrictFactory(country=country_1)
-        c2_district1 = district.DistrictFactory(country=country_2)
-        c2_district2 = district.DistrictFactory(country=country_2)
+        c1_districts = district.DistrictFactory.create_batch(2, country=country_1)
+        c2_districts = district.DistrictFactory.create_batch(2, country=country_2)
         sct = SectorFactory()
-        sct_1 = SectorTagFactory()
-        sct_2 = SectorTagFactory()
-        sct_3 = SectorTagFactory()
-        sct_4 = SectorTagFactory()
-        [
-            ProjectFactory.create_batch(
-                2,
-                primary_sector=sct,
-                programme_type=programme_type,
-                reporting_ns=ns,
-                project_districts=project_districts,
-                secondary_sectors=secondary_sectors,
-                visibility=VisibilityCharChoices.PUBLIC,
-                budget_amount=100000,
-            )
-            for project_districts, secondary_sectors, programme_type in [
-                ([c1_district1, c1_district2], [sct_1, sct_2], ProgrammeTypes.BILATERAL),
-                ([c1_district1, c1_district2], [sct_3, sct_4], ProgrammeTypes.MULTILATERAL),
-                ([c2_district1, c2_district2], [sct_1, sct_3], ProgrammeTypes.DOMESTIC),
-                ([c2_district1, c2_district2], [sct_2, sct_4], ProgrammeTypes.DOMESTIC),
-            ]
-            for ns in [ns_1, ns_2]
-        ]
+        sct_1, sct_2, sct_3, sct_4 = SectorTagFactory.create_batch(4)
+        for project_districts, secondary_sectors, programme_type in [
+            (c1_districts, [sct_1, sct_2], ProgrammeTypes.BILATERAL),
+            (c1_districts, [sct_3, sct_4], ProgrammeTypes.MULTILATERAL),
+            (c2_districts, [sct_1, sct_3], ProgrammeTypes.DOMESTIC),
+            (c2_districts, [sct_2, sct_4], ProgrammeTypes.DOMESTIC),
+        ]:
+            for ns in [ns_1, ns_2]:
+                ProjectFactory.create_batch(
+                    2,
+                    primary_sector=sct,
+                    programme_type=programme_type,
+                    reporting_ns=ns,
+                    project_districts=project_districts,
+                    secondary_sectors=secondary_sectors,
+                    visibility=VisibilityCharChoices.PUBLIC,
+                    budget_amount=100000,
+                    start_date=today - datetime.timedelta(days=30),
+                    end_date=today + datetime.timedelta(days=30),
+                )
 
-        url = "/api/v2/global-project/overview/"
-        resp = self.client.get(url)
+        resp = self.client.get("/api/v2/global-project/overview/")
         self.assert_200(resp)
-        self.assertMatchSnapshot(resp.json())
+        data = resp.json()
+        self.assertEqual(data["total_ongoing_projects"], 16)
+        self.assertEqual(data["ns_with_ongoing_activities"], 2)
+        self.assertEqual(
+            {i["programme_type"]: i["count"] for i in data["projects_per_programme_type"]},
+            {
+                ProgrammeTypes.BILATERAL: 4,
+                ProgrammeTypes.MULTILATERAL: 4,
+                ProgrammeTypes.DOMESTIC: 8,
+            },
+        )
+        self.assertEqual(
+            {i["secondary_sectors"]: i["count"] for i in data["projects_per_secondary_sectors"]},
+            {s.id: 8 for s in [sct_1, sct_2, sct_3, sct_4]},
+        )
+        self.assertEqual(
+            [(i["primary_sector"], i["count"]) for i in data["projects_per_sector"]],
+            [(sct.id, 16)],
+        )
 
-        url = "/api/v2/global-project/ns-ongoing-projects-stats/"
-        resp = self.client.get(url)
+        resp = self.client.get("/api/v2/global-project/ns-ongoing-projects-stats/")
         self.assert_200(resp)
-        self.assertMatchSnapshot(resp.json())
+        stats = {i["id"]: i for i in resp.json()}
+        self.assertEqual(set(stats), {ns_1.id, ns_2.id})
+        for ns_stats in stats.values():
+            self.assertEqual(ns_stats["ongoing_projects"], 8)
+            self.assertEqual(ns_stats["budget_amount_total"], 800000)
 
 
 class TestEmergencyProjectAPI(APITestCase):
