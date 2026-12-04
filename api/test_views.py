@@ -687,7 +687,7 @@ class FieldReportEventCreationTest(APITestCase):
             "summary": "test",
             "description": "this is a test description",
             "num_assisted": 100,
-            "visibility": 2,
+            "visibility": models.VisibilityChoices.IFRC_NS,
         }
         self.client.force_authenticate(self.user)
         response = self.client.post(
@@ -703,6 +703,43 @@ class FieldReportEventCreationTest(APITestCase):
         self.assertIn(self.country1, event.countries.all())
         # ... but the map is hidden by default since the country is under review.
         self.assertTrue(event.hide_field_report_map)
+
+    def test_review_country_rejects_non_ifrc_ns_visibility(self):
+        models.CountryOfFieldReportToReview.objects.create(country=self.country1)
+        data = {
+            "countries": [self.country1.id, self.country2.id],
+            "dtype": self.disaster_type.id,
+            "summary": "test",
+            "visibility": models.VisibilityChoices.PUBLIC,
+        }
+        self.client.force_authenticate(self.user)
+        response = self.client.post(self.url, data=data, format="json")
+        self.assert_400(response)
+        self.assertIn("visibility", response.json()["errors"])
+        self.assertFalse(models.FieldReport.objects.exists())
+
+    def test_review_country_rejects_visibility_change_on_update(self):
+        models.CountryOfFieldReportToReview.objects.create(country=self.country1)
+        # IFRC_NS reports are only visible to users from the report's country
+        self.user.profile.country = self.country1
+        self.user.profile.save(update_fields=["country"])
+        data = {
+            "countries": [self.country1.id],
+            "dtype": self.disaster_type.id,
+            "summary": "test",
+            "visibility": models.VisibilityChoices.IFRC_NS,
+        }
+        self.client.force_authenticate(self.user)
+        response = self.client.post(self.url, data=data, format="json")
+        self.assert_201(response)
+        report_id = response.data["id"]
+        response = self.client.patch(
+            f"{self.url}{report_id}/",
+            data={"visibility": models.VisibilityChoices.PUBLIC},
+            format="json",
+        )
+        self.assert_400(response)
+        self.assertEqual(models.FieldReport.objects.get(id=report_id).visibility, models.VisibilityChoices.IFRC_NS)
 
     def test_event_creation_does_not_hide_map_for_country_not_under_review(self):
         data = {
