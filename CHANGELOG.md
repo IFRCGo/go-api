@@ -1,5 +1,23 @@
 # Changelog
 
+## [v2.0.4](https://github.com/IFRCGo/go-api/compare/v2.0.3..v2.0.4) - 2026-12-04
+### Changes:
+
+#### 🐛 Bug Fixes
+
+- *(appeals)* Give warning to Django log about missing country - ([42a90cc](https://github.com/IFRCGo/go-api/commit/42a90ccf44c9e97d4d0f6f20f9305aa654fe55b6))
+- *(field-report)* Only allow IFRC and NS visibility for review countries - ([10fb5ca](https://github.com/IFRCGo/go-api/commit/10fb5ca96f0d15c0afaa02ec15ca47739bcc2a67))
+
+#### 🧪 Testing
+
+- Replace snapshottest with behaviour assertions - ([5a75c16](https://github.com/IFRCGo/go-api/commit/5a75c16bd801e551d9e1f689af248d847980d981))
+
+### 🍻 Pull Requests (3)
+- (#2918) [Test: replace snapshot tests with behaviour assertions](https://github.com/IFRCGo/go-api/pull/2918)
+- (#2919) [Fix(field-report): only allow IFRC and NS visibility for review countries](https://github.com/IFRCGo/go-api/pull/2919)
+- (#2920) [Fix(appeals): give warning to Django log about missing country](https://github.com/IFRCGo/go-api/pull/2920)
+
+
 ## [v2.0.3](https://github.com/IFRCGo/go-api/compare/v2.0.2..v2.0.3) - 2026-12-03
 ### Changes:
 

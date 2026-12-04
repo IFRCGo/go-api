@@ -1,6 +1,6 @@
 [project]
 name = "go-api"
-version = "2.0.3"  # managed by release.sh
+version = "2.0.4"  # managed by release.sh
 description = ""
 authors = [{ name = "GO Dev", email = "go-dev@ifrc.org" }]
 license = { text = "MIT License" }
