@@ -52,6 +52,7 @@ from dref.serializers import (
     DrefSerializer,
     DrefShareUserSerializer,
     MiniDrefSerializer,
+    PublicActiveDrefSerializer,
 )
 from dref.tasks import generate_dref_summary, process_dref_translation
 from dref.utils import create_event_from_dref, sync_event_from_dref
@@ -478,6 +479,26 @@ class ActiveDrefOperationsViewSet(viewsets.ReadOnlyModelViewSet):
                 filter=~Q(dreffinalreport__status=Dref.Status.APPROVED),
             ),
         )
+
+
+class PublicActiveDrefOperationsViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
+    """Approved DREFs that are still running, for public pages such as the DREF landing page."""
+
+    serializer_class = PublicActiveDrefSerializer
+    permission_classes = [permissions.AllowAny]
+    filterset_class = ActiveDrefFilterSet
+    search_fields = (
+        "title",
+        "appeal_code",
+        "country__name",
+        "national_society__name",
+        "disaster_type__name",
+    )
+    queryset = (
+        Dref.objects.filter(is_active=True, status=Dref.Status.APPROVED)
+        .select_related("country", "disaster_type")
+        .order_by("-created_at")
+    )
 
 
 class DrefShareView(views.APIView):
