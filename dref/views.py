@@ -9,6 +9,7 @@ from django.templatetags.static import static
 from django.utils.translation import gettext
 from drf_spectacular.utils import extend_schema
 from rest_framework import (
+    exceptions,
     mixins,
     permissions,
     response,
@@ -488,6 +489,10 @@ class DrefShareView(views.APIView):
             data=request.data,
         )
         serializer.is_valid(raise_exception=True)
+        # NOTE: Only users who can access the DREF may share it. 404 so ids cannot be probed.
+        accessible_drefs = filter_dref_queryset_by_user_access(request.user, Dref.objects.all())
+        if not accessible_drefs.filter(id=serializer.validated_data["dref"]).exists():
+            raise exceptions.NotFound()
         serializer.save()
         return response.Response(status=status.HTTP_200_OK)
 
@@ -497,15 +502,19 @@ class DrefShareUserViewSet(viewsets.ReadOnlyModelViewSet):
         permissions.IsAuthenticated,
         DenyGuestUserPermission,
     ]
+    queryset = Dref.objects.all()
     serializer_class = DrefShareUserSerializer
     filterset_class = DrefShareUserFilterSet
 
     def get_queryset(self):
-        return (
-            Dref.objects.prefetch_related("planned_interventions", "needs_identified", "national_society_actions", "users")
+        queryset = (
+            super()
+            .get_queryset()
+            .prefetch_related("planned_interventions", "needs_identified", "national_society_actions", "users")
             .order_by("-created_at")
             .distinct()
         )
+        return filter_dref_queryset_by_user_access(self.request.user, queryset)
 
 
 class Dref3ViewSet(viewsets.GenericViewSet):

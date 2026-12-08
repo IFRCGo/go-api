@@ -2082,6 +2082,13 @@ class DrefTestCase(APITestCase):
         # check if the notification is called
         self.assertTrue(send_dref_email.is_called())
 
+        # Users without access to the DREF cannot share it
+        outsider = UserFactory.create()
+        self.client.force_authenticate(outsider)
+        response = self.client.post(url, data={"users": [outsider.id], "dref": dref1.id})
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(dref1.users.filter(id=outsider.id).exists())
+
     def test_completed_dref_operations(self):
         country_1 = Country.objects.create(name="country1")
         country_2 = Country.objects.create(name="country2")
@@ -2268,6 +2275,12 @@ class DrefTestCase(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(set(response.data["results"][0]["users"]), set([user2.id, user3.id, user4.id]))
+
+        # Users without access to the DREF do not see who it is shared with
+        self.client.force_authenticate(UserFactory.create())
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["results"], [])
 
     def test_dref_imminent(self):
         old_count = Dref.objects.count()
