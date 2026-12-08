@@ -65,7 +65,7 @@ class ActiveEAPViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
     queryset = EAPRegistration.objects.all()
     lookup_field = "id"
     serializer_class = MiniEAPSerializer
-    permission_classes = [permissions.IsAuthenticated, DenyGuestUserPermission]
+    permission_classes = [permissions.AllowAny]
     filterset_class = EAPRegistrationFilterSet
 
     def get_queryset(self) -> QuerySet[EAPRegistration]:

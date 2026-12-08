@@ -394,6 +394,14 @@ class EAPRegistrationTestCase(APITestCase):
         eap_registration_2.save()
 
         url = "/api/v2/active-eap/"
+        # Public: anonymous users see only approved/agreement-signed EAPs
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            {r["id"] for r in response.data["results"]},
+            {eap_registration_1.id, eap_registration_2.id},
+        )
+
         self.authenticate(self.country_admin)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200, response.data)
