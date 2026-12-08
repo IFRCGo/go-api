@@ -394,6 +394,14 @@ class EAPRegistrationTestCase(APITestCase):
         eap_registration_2.save()
 
         url = "/api/v2/active-eap/"
+        # Public: anonymous users see only approved/agreement-signed EAPs
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            {r["id"] for r in response.data["results"]},
+            {eap_registration_1.id, eap_registration_2.id},
+        )
+
         self.authenticate(self.country_admin)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200, response.data)
@@ -3284,6 +3292,24 @@ class EAPVisibilityTestCase(APITestCase):
         ]:
             with self.subTest(user=user.id):
                 self.assertIs(has_submit_permission(user, self.eap_1), expected)
+
+    @mock.patch("eap.serializers.send_eap_share_email.delay")
+    def test_share_requires_access(self, send_eap_share_email):
+        url = f"/api/v2/eap-registration/{self.eap_1.id}/share/"
+        data = {"users": [self.outsider.id]}
+
+        for user in [self.outsider, self.ns_2_admin]:
+            with self.subTest(user=user.id):
+                self.authenticate(user)
+                response = self.client.post(url, data, format="json")
+                self.assertEqual(response.status_code, 404, response.data)
+        self.assertFalse(self.eap_1.users.filter(id=self.outsider.id).exists())
+
+        for user in [self.shared_user, self.region_1_admin, self.ifrc_admin]:
+            with self.subTest(user=user.id):
+                self.authenticate(user)
+                response = self.client.post(url, data, format="json")
+                self.assertEqual(response.status_code, 200, response.data)
 
     def test_creating_application_requires_access(self):
         # NOTE: has_object_permission is not called on create, and creating an application locks

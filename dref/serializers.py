@@ -205,6 +205,48 @@ class MiniDrefFinalReportActiveSerializer(serializers.ModelSerializer):
         return gettext("Final report")
 
 
+class PublicActiveDrefSerializer(serializers.ModelSerializer):
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    type_of_dref_display = serializers.CharField(source="get_type_of_dref_display", read_only=True)
+    disaster_category_display = serializers.CharField(source="get_disaster_category_display", read_only=True)
+    country_details = MiniCountrySerializer(source="country", read_only=True)
+    disaster_type_details = DisasterTypeSerializer(source="disaster_type", read_only=True)
+
+    # Manually added fields
+    application_type = serializers.SerializerMethodField()
+    application_type_display = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Dref
+        fields = [
+            "id",
+            "title",
+            "appeal_code",
+            "created_at",
+            "type_of_dref",
+            "type_of_dref_display",
+            "disaster_type",
+            "disaster_type_details",
+            "disaster_category",
+            "disaster_category_display",
+            "country",
+            "country_details",
+            "event",
+            "status",
+            "status_display",
+            "application_type",
+            "application_type_display",
+        ]
+
+    @extend_schema_field(serializers.CharField())
+    def get_application_type(self, _) -> str:
+        return "DREF"
+
+    @extend_schema_field(serializers.CharField())
+    def get_application_type_display(self, _) -> str:
+        return gettext("DREF application")
+
+
 class MiniDrefSerializer(serializers.ModelSerializer):
     type_of_onset_display = serializers.CharField(source="get_type_of_onset_display", read_only=True)
     disaster_category_display = serializers.CharField(source="get_disaster_category_display", read_only=True)
