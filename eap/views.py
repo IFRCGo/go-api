@@ -29,6 +29,7 @@ from eap.permissions import (
     EAPBasePermission,
     EAPRegistrationPermissions,
     EAPRevisePermission,
+    EAPSharePermission,
     EAPValidatedBudgetPermission,
 )
 from eap.serializers import (
@@ -200,7 +201,7 @@ class EAPRegistrationViewSet(EAPModelViewSet):
         url_path="share",
         methods=["post"],
         serializer_class=EAPShareUserSerializer,
-        permission_classes=[permissions.IsAuthenticated, DenyGuestUserPermission],
+        permission_classes=[permissions.IsAuthenticated, DenyGuestUserPermission, EAPSharePermission],
     )
     def share(
         self,
