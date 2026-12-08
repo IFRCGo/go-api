@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 from unittest.mock import patch
 
@@ -2130,6 +2130,63 @@ class DrefTestCase(APITestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data["results"]), 2)
+
+    def test_public_active_dref(self):
+        country = Country.objects.create(name="country1", iso3="CT1")
+        disaster_type = DisasterType.objects.create(name="Flood")
+        event = EventFactory.create()
+        approved = DrefFactory.create(
+            title="Imminent flood",
+            appeal_code="MDRCT001",
+            is_active=True,
+            status=Dref.Status.APPROVED,
+            type_of_dref=Dref.DrefType.IMMINENT,
+            disaster_type=disaster_type,
+            disaster_category=Dref.DisasterCategory.YELLOW,
+            country=country,
+            event=event,
+            created_by=self.root_user,
+        )
+        approved_response = DrefFactory.create(
+            is_active=True,
+            status=Dref.Status.APPROVED,
+            type_of_dref=Dref.DrefType.RESPONSE,
+            created_by=self.root_user,
+        )
+        # Not approved yet, and approved but closed
+        DrefFactory.create(
+            is_active=True, status=Dref.Status.DRAFT, type_of_dref=Dref.DrefType.IMMINENT, created_by=self.root_user
+        )
+        DrefFactory.create(
+            is_active=False, status=Dref.Status.APPROVED, type_of_dref=Dref.DrefType.IMMINENT, created_by=self.root_user
+        )
+
+        url = "/api/v2/public-active-dref/"
+        # Public: no login needed
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({d["id"] for d in response.data["results"]}, {approved.id, approved_response.id})
+
+        response = self.client.get(url, {"type_of_dref": Dref.DrefType.IMMINENT})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 1)
+        result = response.data["results"][0]
+        self.assertEqual(result["id"], approved.id)
+        self.assertEqual(result["appeal_code"], "MDRCT001")
+        self.assertEqual(result["event"], event.id)
+        self.assertEqual(result["country_details"]["iso3"], "CT1")
+        self.assertEqual(result["disaster_type_details"]["name"], "Flood")
+
+        # Filters work for anonymous users too
+        response = self.client.get(url, {"disaster_type": disaster_type.id})
+        self.assertEqual([d["id"] for d in response.data["results"]], [approved.id])
+        response = self.client.get(url, {"search": "Imminent flood"})
+        self.assertEqual([d["id"] for d in response.data["results"]], [approved.id])
+
+        # Year filter, as the frontend sends it: Jan 1 of the year to Jan 1 of the next
+        Dref.objects.filter(id=approved_response.id).update(created_at=datetime(2024, 6, 1, tzinfo=timezone.utc))
+        response = self.client.get(url, {"created_at__gte": "2024-01-01", "created_at__lte": "2025-01-01"})
+        self.assertEqual([d["id"] for d in response.data["results"]], [approved_response.id])
 
     def test_filter_active_dref(self):
         country_1 = Country.objects.create(name="country1")
