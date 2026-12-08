@@ -950,14 +950,12 @@ class GetAuthToken(APIView):
                 # We get the first one if there are still multiple available is_active:
                 user = authenticate(username=users[0].username, password=password)
 
-        # authenticate() also returns None for correct credentials on a deactivated account
-        # (ModelBackend rejects inactive users), so check that case separately to give an
-        # accurate message instead of the generic "invalid credentials" one.
-        deactivated_user = None
+        # authenticate() rejects inactive users even with correct credentials
+        inactive_user = None
         if user is None:
             candidate = User.objects.filter(Q(username__iexact=username) | Q(email__iexact=username), is_active=False).first()
             if candidate is not None and candidate.check_password(password):
-                deactivated_user = candidate
+                inactive_user = candidate
 
         # Determining the client IP is not always straightforward:
         clientIP = ""
@@ -974,7 +972,7 @@ class GetAuthToken(APIView):
             % (
                 username,
                 clientIP,
-                "ok" if user else ("DEACTIVATED" if deactivated_user else "ERR"),
+                "ok" if user else ("INACTIVE" if inactive_user else "ERR"),
                 request.META["HTTP_ACCEPT_LANGUAGE"] if "HTTP_ACCEPT_LANGUAGE" in request.META else "",
                 request.META["HTTP_USER_AGENT"] if "HTTP_USER_AGENT" in request.META else "",
             )
@@ -1002,7 +1000,20 @@ class GetAuthToken(APIView):
                     "id": user.id,
                 }
             )
-        elif deactivated_user is not None:
+        elif inactive_user is not None:
+            # Registration creates inactive users that stay pending until verified and approved
+            pending = Pending.objects.filter(user=inactive_user).first()
+            if pending is not None and not pending.email_verified:
+                return bad_request(
+                    "Your email address is not verified yet. Please use the link in the verification email we sent you, "
+                    "or request a new one.",
+                    error_code=error_codes.USER_EMAIL_NOT_VERIFIED,
+                )
+            if pending is not None:
+                return bad_request(
+                    "Your account is awaiting approval by an administrator. You will receive an email once it is approved.",
+                    error_code=error_codes.USER_PENDING_APPROVAL,
+                )
             return bad_request(
                 "Your account is deactivated, please contact the IM team at im@ifrc.org for more information.",
                 error_code=error_codes.USER_DEACTIVATED,
