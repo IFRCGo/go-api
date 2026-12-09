@@ -2082,6 +2082,20 @@ class DrefTestCase(APITestCase):
         # check if the notification is called
         self.assertTrue(send_dref_email.is_called())
 
+    def test_dref_share_denied_for_user_without_access(self):
+        owner = UserFactory.create(username="owner@test.com", email="owner@test.com")
+        outsider = UserFactory.create(username="outsider@test.com", email="outsider@test.com")
+        target = UserFactory.create(username="target@test.com", email="target@test.com")
+        dref1 = DrefFactory.create(title="Private Dref", created_by=owner)
+
+        # A user with no relationship to the dref (not the creator, not already shared with,
+        # not a regional admin, not a superuser) must not be able to share it with anyone.
+        self.client.force_authenticate(outsider)
+        url = "/api/v2/dref-share/"
+        response = self.client.post(url, data={"users": [target.id], "dref": dref1.id})
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(list(Dref.objects.get(id=dref1.id).users.all()), [])
+
     def test_completed_dref_operations(self):
         country_1 = Country.objects.create(name="country1")
         country_2 = Country.objects.create(name="country2")

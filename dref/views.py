@@ -1,9 +1,8 @@
 import logging
 
 import django.utils.timezone as timezone
-from django.contrib.auth.models import Permission
 from django.contrib.gis.db.models import Count, Exists, OuterRef, Q
-from django.db import models, transaction
+from django.db import transaction
 from django.db.models.query import Prefetch
 from django.templatetags.static import static
 from django.utils.translation import gettext
@@ -53,30 +52,15 @@ from dref.serializers import (
     MiniDrefSerializer,
 )
 from dref.tasks import generate_dref_summary, process_dref_translation
-from dref.utils import create_event_from_dref, sync_event_from_dref
+from dref.utils import (
+    create_event_from_dref,
+    filter_dref_queryset_by_user_access,
+    sync_event_from_dref,
+)
 from lang.serializers import TranslatedModelSerializerMixin
 from main.permissions import DenyGuestUserPermission
 
 logger = logging.getLogger(__name__)
-
-
-def filter_dref_queryset_by_user_access(user, queryset: models.QuerySet) -> models.QuerySet[Dref]:
-    if user.is_superuser:
-        return queryset
-    # Check if regional admin
-    dref_admin_regions_id = [
-        codename.replace("dref_region_admin_", "")
-        for codename in Permission.objects.filter(
-            group__user=user,
-            codename__startswith="dref_region_admin_",
-        ).values_list("codename", flat=True)
-    ]
-    if len(dref_admin_regions_id):
-        return queryset.filter(
-            models.Q(created_by=user) | models.Q(country__region__in=dref_admin_regions_id) | models.Q(users=user)
-        ).distinct()
-    # Normal access
-    return queryset.model.get_for(user)
 
 
 class DrefViewSet(RevisionMixin, viewsets.ModelViewSet):
@@ -486,6 +470,7 @@ class DrefShareView(views.APIView):
     def post(self, request):
         serializer = AddDrefUserSerializer(
             data=request.data,
+            context={"request": request},
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()

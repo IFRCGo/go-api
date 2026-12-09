@@ -2,7 +2,7 @@ import logging
 from typing import Optional
 
 from django.conf import settings
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.db import models
 from django.db.models import Max, Q
@@ -189,6 +189,29 @@ def get_dref_users():
             )
         )
     return dref_users_list
+
+
+def filter_dref_queryset_by_user_access(user, queryset: models.QuerySet) -> models.QuerySet[Dref]:
+    """Restrict a Dref (or Dref-derived) queryset to the rows the given user is allowed to
+    access: superusers and DREF regional admins see everything in their scope, everyone else
+    only sees DREFs they created or were explicitly shared on (see `Dref.get_for`).
+    """
+    if user.is_superuser:
+        return queryset
+    # Check if regional admin
+    dref_admin_regions_id = [
+        codename.replace("dref_region_admin_", "")
+        for codename in Permission.objects.filter(
+            group__user=user,
+            codename__startswith="dref_region_admin_",
+        ).values_list("codename", flat=True)
+    ]
+    if len(dref_admin_regions_id):
+        return queryset.filter(
+            models.Q(created_by=user) | models.Q(country__region__in=dref_admin_regions_id) | models.Q(users=user)
+        ).distinct()
+    # Normal access
+    return queryset.model.get_for(user)
 
 
 def create_event_from_dref(dref: Dref) -> Event:

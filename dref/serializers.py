@@ -1,6 +1,6 @@
 import datetime
 import os
-from typing import List, Optional
+from typing import List
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.utils.translation import get_language, gettext
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
-from rest_framework import serializers
+from rest_framework import exceptions, serializers
 
 from api.models import Event
 from api.serializers import (
@@ -35,7 +35,7 @@ from dref.models import (
     RiskSecurity,
     SourceInformation,
 )
-from dref.utils import get_dref_users
+from dref.utils import filter_dref_queryset_by_user_access, get_dref_users
 from lang.serializers import ModelSerializer
 from main.writable_nested_serializers import NestedCreateMixin, NestedUpdateMixin
 from utils.file_check import validate_file_type
@@ -1681,6 +1681,15 @@ class AddDrefUserSerializer(serializers.Serializer):
     users = serializers.ListField(child=serializers.IntegerField(), write_only=True)
     dref = serializers.IntegerField(write_only=True)
 
+    def validate_dref(self, value):
+        request = self.context.get("request")
+        user = request.user if request else None
+        # Only users who already have access to the Dref (creator, regional admin, or
+        # someone it was previously shared with) may share it with additional users.
+        if user is None or not filter_dref_queryset_by_user_access(user, Dref.objects.all()).filter(id=value).exists():
+            raise exceptions.PermissionDenied(gettext("You do not have permission to share this dref."))
+        return value
+
     def save(self):
         users_list = self.validated_data["users"]
         dref = self.validated_data["dref"]
@@ -1688,7 +1697,7 @@ class AddDrefUserSerializer(serializers.Serializer):
         users: List[User] = [User.objects.get(id=user_id) for user_id in users_list]
 
         # get the dref and add the users_list to user
-        dref: Optional[Dref] = Dref.objects.filter(id=dref).first()
+        dref: Dref = Dref.objects.get(id=dref)
         unique_emails: set[str] = {
             user.email for user in users if user.email and user.email not in {t.email for t in dref.users.iterator()}
         }
