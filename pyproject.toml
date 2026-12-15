@@ -7,7 +7,7 @@ license = { text = "MIT License" }
 requires-python = "~=3.11.13"
 readme = "README.md"
 dependencies = [
-    "Django>=5.2,<5.3",
+    "Django>=5.2.20,<5.3",
     "Markdown==3.8.1",
     "pillow>=13.0.0",
     "PyPDF2==1.27.9",
