@@ -61,6 +61,18 @@ class Command(BaseCommand):
         timeformat = "%Y-%m-%dT%H:%M:%S"
         return datetime.strptime(date_string[:18], timeformat).replace(tzinfo=datetime_timezone.utc)
 
+    def parse_detail_end_date(self, detail, fallback_app_end_date):
+        """Parse an appeal detail's APD_endDate, falling back to the appeal-level APP_endDate.
+
+        Upstream ERP data sometimes leaves APD_endDate missing or set to the sentinel
+        date 1900-01-01 when the real end date isn't known yet. In those cases we fall
+        back to APP_endDate (fallback_app_end_date) instead.
+        """
+        apd_end_date = detail.get("APD_endDate")
+        if not apd_end_date or self.parse_date(apd_end_date).year == 1900:
+            return self.parse_date(fallback_app_end_date)
+        return self.parse_date(apd_end_date)
+
     def parse_unix_timestamp(self, date_string):
         """Convert an ISO-8601 timestamp string (e.g. '2026-10-01T13:59:52.333') to a unix timestamp."""
         return int(datetime.fromisoformat(date_string).replace(tzinfo=datetime_timezone.utc).timestamp())
@@ -298,7 +310,7 @@ class Command(BaseCommand):
 
         amount_funded = amount_potential_funding = triggering_amount = 0
         for detl in details:
-            if self.parse_date(detl["APD_endDate"]) < end_date:
+            if self.parse_detail_end_date(detl, r["APP_endDate"]) < end_date:
                 continue
             triggering_ts = detl["TriggeringTimestamp"]
             if isinstance(triggering_ts, str):
