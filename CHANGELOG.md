@@ -1,5 +1,25 @@
 # Changelog
 
+## [v2.0.5](https://github.com/IFRCGo/go-api/compare/v2.0.4..v2.0.5) - 2026-12-16
+### Changes:
+
+#### 🚀  Features
+
+- *(dref)* Limit challenges and lessons summaries to one paragraph - ([2f5be00](https://github.com/IFRCGo/go-api/commit/2f5be0015ee531bd6ed2f6c26c66f104a1dfd53a))
+- *(dref)* Refine summary section lengths - ([195c016](https://github.com/IFRCGo/go-api/commit/195c016f988ec5f5e5d3c04f38fa00e61de493ad))
+
+#### 🐛 Bug Fixes
+
+- *(appeals)* APD_endDate or APP_endDate in ingest_appeals - ([6d02073](https://github.com/IFRCGo/go-api/commit/6d0207301029f30f4dc282d36bc602f8b8a20b72))
+- *(dref)* Cap summary section lengths - ([b16f66f](https://github.com/IFRCGo/go-api/commit/b16f66fb407d7312278ec29343e748d75f336c95))
+- *(dref)* Stop padding short situational overview summaries - ([3dd0fd9](https://github.com/IFRCGo/go-api/commit/3dd0fd9f3ca2b8326eb6730073c15a724fe556c7))
+
+### 🍻 Pull Requests (3)
+- (#2883) [Feat/ Refine dref summary section](https://github.com/IFRCGo/go-api/pull/2883)
+- (#2922) [Chore(deps): bump django from 5.2.17 to 5.2.20](https://github.com/IFRCGo/go-api/pull/2922)
+- (#2925) [Fix(appeals): APD_endDate or APP_endDate in ingest_appeals](https://github.com/IFRCGo/go-api/pull/2925)
+
+
 ## [v2.0.4](https://github.com/IFRCGo/go-api/compare/v2.0.3..v2.0.4) - 2026-12-04
 ### Changes:
 
