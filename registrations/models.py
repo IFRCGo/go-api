@@ -114,6 +114,7 @@ class UserExternalToken(models.Model):
 
     def get_payload(self) -> dict:
         return {
+            "iss": settings.OIDC_ISS_ENDPOINT,
             "jti": str(self.jti),
             "userId": self.user_id,
             "iat": self.created_at,
