@@ -61,6 +61,9 @@ logger = logging.getLogger(__name__)
 
 
 def filter_dref_queryset_by_user_access(user, queryset: models.QuerySet) -> models.QuerySet[Dref]:
+    if not user.is_authenticated:
+        # Unauthenticated users can only access approved (and therefore published) records.
+        return queryset.filter(status=Dref.Status.APPROVED)
     if user.is_superuser:
         return queryset
     # Check if regional admin
@@ -79,7 +82,22 @@ def filter_dref_queryset_by_user_access(user, queryset: models.QuerySet) -> mode
     return queryset.model.get_for(user)
 
 
-class DrefViewSet(RevisionMixin, viewsets.ModelViewSet):
+class PublicApprovedReadOnlyPermissionMixin:
+    """
+    Allow unauthenticated users to access only the `list`/`retrieve` actions.
+
+    Access to approved (status=4) records is granted through `get_queryset` via
+    `filter_dref_queryset_by_user_access`; every other action keeps requiring
+    authentication through the viewset's `permission_classes`.
+    """
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve") and not self.request.user.is_authenticated:
+            return [permissions.AllowAny()]
+        return super().get_permissions()
+
+
+class DrefViewSet(PublicApprovedReadOnlyPermissionMixin, RevisionMixin, viewsets.ModelViewSet):
     serializer_class = DrefSerializer
     permission_classes = [permissions.IsAuthenticated, DenyGuestUserPermission]
     filterset_class = DrefFilter
@@ -187,7 +205,7 @@ class DrefViewSet(RevisionMixin, viewsets.ModelViewSet):
         )
 
 
-class DrefOperationalUpdateViewSet(RevisionMixin, viewsets.ModelViewSet):
+class DrefOperationalUpdateViewSet(PublicApprovedReadOnlyPermissionMixin, RevisionMixin, viewsets.ModelViewSet):
     serializer_class = DrefOperationalUpdateSerializer
     permission_classes = [permissions.IsAuthenticated, DenyGuestUserPermission]
     filterset_class = DrefOperationalUpdateFilter
@@ -270,7 +288,7 @@ class DrefOperationalUpdateViewSet(RevisionMixin, viewsets.ModelViewSet):
         )
 
 
-class DrefFinalReportViewSet(RevisionMixin, viewsets.ModelViewSet):
+class DrefFinalReportViewSet(PublicApprovedReadOnlyPermissionMixin, RevisionMixin, viewsets.ModelViewSet):
     serializer_class = DrefFinalReportSerializer
     permission_classes = [permissions.IsAuthenticated, DenyGuestUserPermission]
 

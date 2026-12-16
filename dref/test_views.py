@@ -127,6 +127,50 @@ class DrefTestCase(APITestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.data["results"]), 0)
 
+    def test_unauthenticated_access_to_approved_dref_records(self):
+        """
+        Unauthenticated users should only be able to list/retrieve approved (status=4)
+        dref, operational update and final report records. Non-approved records should
+        stay hidden and mutating actions should keep requiring authentication.
+        """
+        approved_dref = DrefFactory.create(status=Dref.Status.APPROVED, created_by=self.user)
+        draft_dref = DrefFactory.create(status=Dref.Status.DRAFT, created_by=self.user)
+
+        approved_op_update = DrefOperationalUpdateFactory.create(
+            dref=approved_dref, status=Dref.Status.APPROVED, created_by=self.user
+        )
+        draft_op_update = DrefOperationalUpdateFactory.create(dref=draft_dref, status=Dref.Status.DRAFT, created_by=self.user)
+
+        approved_final_report = DrefFinalReportFactory.create(
+            dref=approved_dref, status=Dref.Status.APPROVED, created_by=self.user
+        )
+        draft_final_report = DrefFinalReportFactory.create(dref=draft_dref, status=Dref.Status.DRAFT, created_by=self.user)
+
+        cases = [
+            ("/api/v2/dref/", approved_dref, draft_dref),
+            ("/api/v2/dref-op-update/", approved_op_update, draft_op_update),
+            ("/api/v2/dref-final-report/", approved_final_report, draft_final_report),
+        ]
+
+        # No credentials: request is unauthenticated.
+        for list_url, approved_obj, draft_obj in cases:
+            # Listing without authentication should only surface the approved record.
+            response = self.client.get(list_url)
+            self.assert_200(response)
+            self.assertEqual([result["id"] for result in response.data["results"]], [approved_obj.id])
+
+            # Retrieving the approved record without authentication should work.
+            response = self.client.get(f"{list_url}{approved_obj.id}/")
+            self.assert_200(response)
+
+            # Retrieving a non-approved record without authentication should 404 (filtered out of queryset).
+            response = self.client.get(f"{list_url}{draft_obj.id}/")
+            self.assert_404(response)
+
+            # Mutating actions should still require authentication.
+            response = self.client.post(list_url, {}, format="json")
+            self.assert_401(response)
+
     @mock.patch("notifications.notification.send_notification")
     def test_post_dref_creation(self, send_notification):
         old_count = Dref.objects.count()
