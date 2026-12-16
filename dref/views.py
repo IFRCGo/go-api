@@ -9,6 +9,7 @@ from django.templatetags.static import static
 from django.utils.translation import gettext
 from drf_spectacular.utils import extend_schema
 from rest_framework import (
+    exceptions,
     mixins,
     permissions,
     response,
@@ -51,6 +52,7 @@ from dref.serializers import (
     DrefSerializer,
     DrefShareUserSerializer,
     MiniDrefSerializer,
+    PublicActiveDrefSerializer,
 )
 from dref.tasks import generate_dref_summary, process_dref_translation
 from dref.utils import create_event_from_dref, sync_event_from_dref
@@ -479,6 +481,26 @@ class ActiveDrefOperationsViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
 
+class PublicActiveDrefOperationsViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
+    """Approved DREFs that are still running, for public pages such as the DREF landing page."""
+
+    serializer_class = PublicActiveDrefSerializer
+    permission_classes = [permissions.AllowAny]
+    filterset_class = ActiveDrefFilterSet
+    search_fields = (
+        "title",
+        "appeal_code",
+        "country__name",
+        "national_society__name",
+        "disaster_type__name",
+    )
+    queryset = (
+        Dref.objects.filter(is_active=True, status=Dref.Status.APPROVED)
+        .select_related("country", "disaster_type")
+        .order_by("-created_at")
+    )
+
+
 class DrefShareView(views.APIView):
     permission_classes = [permissions.IsAuthenticated, DenyGuestUserPermission]
 
@@ -488,6 +510,10 @@ class DrefShareView(views.APIView):
             data=request.data,
         )
         serializer.is_valid(raise_exception=True)
+        # NOTE: Only users who can access the DREF may share it. 404 so ids cannot be probed.
+        accessible_drefs = filter_dref_queryset_by_user_access(request.user, Dref.objects.all())
+        if not accessible_drefs.filter(id=serializer.validated_data["dref"]).exists():
+            raise exceptions.NotFound()
         serializer.save()
         return response.Response(status=status.HTTP_200_OK)
 
@@ -497,15 +523,19 @@ class DrefShareUserViewSet(viewsets.ReadOnlyModelViewSet):
         permissions.IsAuthenticated,
         DenyGuestUserPermission,
     ]
+    queryset = Dref.objects.all()
     serializer_class = DrefShareUserSerializer
     filterset_class = DrefShareUserFilterSet
 
     def get_queryset(self):
-        return (
-            Dref.objects.prefetch_related("planned_interventions", "needs_identified", "national_society_actions", "users")
+        queryset = (
+            super()
+            .get_queryset()
+            .prefetch_related("planned_interventions", "needs_identified", "national_society_actions", "users")
             .order_by("-created_at")
             .distinct()
         )
+        return filter_dref_queryset_by_user_access(self.request.user, queryset)
 
 
 class Dref3ViewSet(viewsets.GenericViewSet):

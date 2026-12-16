@@ -138,3 +138,11 @@ def has_submit_permission(
         or has_country_permission(user=user, national_society_id=eap_registration.national_society_id)
         or has_regional_permission(user=user, region_id=eap_registration.national_society.region_id)
     )
+
+
+class EAPSharePermission(BasePermission):
+    message = "You don't have permission to share this EAP"
+
+    def has_object_permission(self, request, view, obj) -> bool:
+        # NOTE: Sharing grants edit access, so only users who can already edit the EAP may share it.
+        return has_submit_permission(request.user, obj)

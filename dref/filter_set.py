@@ -41,6 +41,11 @@ class BaseDrefFilterSet(filters.FilterSet):
     )
     appeal_code = filters.CharFilter(field_name="appeal_code", lookup_expr="icontains")
     event = filters.NumberFilter(field_name="event", lookup_expr="exact")
+    status = filters.MultipleChoiceFilter(
+        choices=Dref.Status.choices,
+        lookup_expr="in",
+        widget=filters.widgets.CSVWidget,
+    )
 
 
 class CompletedDrefOperationsFilterSet(BaseDrefFilterSet):

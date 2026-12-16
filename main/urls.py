@@ -188,6 +188,7 @@ router.register(r"dref-final-report", dref_views.DrefFinalReportViewSet, basenam
 router.register(r"completed-dref", dref_views.CompletedDrefOperationsViewSet, basename="completed_dref")
 router.register(r"active-dref", dref_views.ActiveDrefOperationsViewSet, basename="active_dref")
 router.register(r"dref-share-user", dref_views.DrefShareUserViewSet, basename="dref_share_user")
+router.register(r"public-active-dref", dref_views.PublicActiveDrefOperationsViewSet, basename="public_active_dref")
 router.register(r"pdf-export", api_views.ExportViewSet, basename="export")
 router.register(r"dref3", dref_views.Dref3ViewSet, basename="dref3")
 
