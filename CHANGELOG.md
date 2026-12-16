@@ -1,5 +1,28 @@
 # Changelog
 
+## [v2.0.6](https://github.com/IFRCGo/go-api/compare/v2.0.5..v2.0.6) - 2026-12-16
+### Changes:
+
+#### 🚀  Features
+
+- *(dref)* Add public-active-dref endpoint for public pages - ([858704d](https://github.com/IFRCGo/go-api/commit/858704da5ddf6db3f9fe10b1055fd1df13039435))
+- *(dref)* Add status filter to dref list filters - ([8925d0f](https://github.com/IFRCGo/go-api/commit/8925d0ff403126f89d5a1e16d6478a2ef5d7b47d))
+- *(eap)* Make active-eap list public - ([76e5598](https://github.com/IFRCGo/go-api/commit/76e5598ecc1808b3f2cf932409744df0e8d2624a))
+
+#### 🐛 Bug Fixes
+
+- *(dref)* Restrict dref share endpoints to users with access - ([7e436c7](https://github.com/IFRCGo/go-api/commit/7e436c7f3d616da1feefe35faf78c537b7ee2972))
+- *(eap)* Allow only users with edit access to share an EAP - ([0ecef8d](https://github.com/IFRCGo/go-api/commit/0ecef8d2d4cec833f56b37eb920772f6481b5098))
+- *(event)* Apply visibility on event slug lookup - ([3229a74](https://github.com/IFRCGo/go-api/commit/3229a746cd2d3df9463922dba4802c3b90393f3e))
+
+#### ⚙️ Miscellaneous Tasks
+
+- *(schema)* Update openapi schema - ([dd374bf](https://github.com/IFRCGo/go-api/commit/dd374bfce0e7eeee2426f34cde77caaf6a374393))
+
+### 🍻 Pull Requests (1)
+- (#2911) [Feat(dref): public DREF and EAP lists for the landing page](https://github.com/IFRCGo/go-api/pull/2911)
+
+
 ## [v2.0.5](https://github.com/IFRCGo/go-api/compare/v2.0.4..v2.0.5) - 2026-12-16
 ### Changes:
 
