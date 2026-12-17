@@ -1,6 +1,7 @@
 import datetime
 import logging
 
+import sentry_sdk
 from django.core.exceptions import ValidationError
 from django.db import connection, models
 from django.utils import timezone
@@ -12,10 +13,18 @@ from .tables import FabricTable
 
 logger = logging.getLogger(__name__)
 
+# All invalid Fabric rows group into one Sentry issue, split by the table tag
+INVALID_ROW_FINGERPRINT = ["spark-fabric-invalid-row"]
+# Errors sent per table, so a Fabric format change does not send thousands of Sentry events
+MAX_INVALID_ROW_ERRORS = 10
+
 
 def truncate_tables(*model_classes: type[models.Model]):
-    """Empty the tables without per-row delete signals (api.receivers.log_deletion logs every deleted row)."""
+    """Not .delete(): api.receivers.log_deletion writes a log row for every deleted row."""
     table_names = ", ".join(connection.ops.quote_name(model._meta.db_table) for model in model_classes)
+    # Postgres refuses TRUNCATE while deferred FK checks from the same transaction are pending
+    if connection.in_atomic_block:
+        connection.check_constraints()
     with connection.cursor() as cursor:
         cursor.execute(f"TRUNCATE TABLE {table_names} RESTART IDENTITY")
 
@@ -25,11 +34,9 @@ def clear_stage_tables(tables: list[FabricTable]):
 
 
 def _row_to_stage_kwargs(fields: dict[str, models.Field], required_fields: list[str], row: FabricRow) -> dict:
-    """Convert raw Fabric values to stage model values. Raises ValidationError for invalid rows.
-
-    fields: Fabric column name -> stage model field, worked out once per table.
-    """
+    """Convert raw Fabric values to stage model values. Raises ValidationError with one message per bad column."""
     kwargs = {}
+    errors = []
     for column, field in fields.items():
         value = row.get(column)
         if isinstance(value, str):
@@ -37,28 +44,38 @@ def _row_to_stage_kwargs(fields: dict[str, models.Field], required_fields: list[
         if value in ("", None):
             value = None
         else:
-            value = field.to_python(value)
-            # Fabric datetime2 has no timezone: store it as UTC
+            try:
+                value = field.to_python(value)
+                # Size checks (decimal digits, bigint range): bulk_create would fail on them
+                field.run_validators(value)
+            except ValidationError as e:
+                errors.append(f"{column}: {'; '.join(e.messages)}")
+                continue
+            # Fabric datetime2 has no timezone
             if isinstance(field, models.DateTimeField) and timezone.is_naive(value):
                 value = timezone.make_aware(value, datetime.timezone.utc)
         kwargs[field.name] = value
 
-    missing = [name for name in required_fields if kwargs.get(name) is None]
-    if missing:
-        raise ValidationError(f"Missing required fields: {missing}")
+    errors.extend(f"{name}: missing" for name in required_fields if name in kwargs and kwargs[name] is None)
+    if errors:
+        raise ValidationError(errors)
     return kwargs
 
 
-def load_stage_tables(helper: BaseFabricHelper, tables: list[FabricTable]) -> dict[str, dict[str, int]]:
-    """Read each Fabric table and load its valid rows into the stage table.
+def _log_invalid_rows(table_name: str, message: str, *args):
+    with sentry_sdk.new_scope() as scope:
+        scope.set_tag("spark_fabric_table", table_name)
+        scope.fingerprint = INVALID_ROW_FINGERPRINT
+        logger.error(message, *args)
 
-    Invalid rows are logged and skipped. Returns read/loaded/skipped counts per table.
-    """
+
+def load_stage_tables(helper: BaseFabricHelper, tables: list[FabricTable]) -> dict[str, dict[str, int]]:
+    """Read each Fabric table into its stage table. Invalid rows are logged and skipped."""
     summary = {}
     for table in tables:
         read_count = 0
         skipped_count = 0
-        # Same for every row of the table: work them out once
+        error_count = 0
         fields = {column: table.model._meta.get_field(field_name) for column, field_name in table.columns.items()}
         required_fields = table.required_fields
         bulk_manager = BulkCreateManager(chunk_size=1000)
@@ -68,10 +85,22 @@ def load_stage_tables(helper: BaseFabricHelper, tables: list[FabricTable]) -> di
                 kwargs = _row_to_stage_kwargs(fields, required_fields, row)
             except ValidationError as e:
                 skipped_count += 1
-                logger.warning("Skipping row %d in %s: %s", row_number, table.name, "; ".join(e.messages))
+                for error in e.messages:
+                    error_count += 1
+                    if error_count <= MAX_INVALID_ROW_ERRORS:
+                        _log_invalid_rows(table.name, "Skipping invalid row %d in %s: %s", row_number, table.name, error)
                 continue
             bulk_manager.add(table.model(**kwargs))
         bulk_manager.done()
+        if error_count > MAX_INVALID_ROW_ERRORS:
+            _log_invalid_rows(
+                table.name,
+                "Skipped %d invalid rows in %s (%d errors, first %d logged)",
+                skipped_count,
+                table.name,
+                error_count,
+                MAX_INVALID_ROW_ERRORS,
+            )
         summary[table.name] = {
             "read": read_count,
             "loaded": read_count - skipped_count,
