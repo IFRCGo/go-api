@@ -19,6 +19,10 @@ class FrameworkAgreementLineSerializer(serializers.ModelSerializer):
             "region_countries_covered",
             "country",
             "region",
+            "goods_service",
+            "item_code",
+            "item_name",
+            "description",
             "item_category",
             "item_sub_category",
             "unit_price",
@@ -26,8 +30,11 @@ class FrameworkAgreementLineSerializer(serializers.ModelSerializer):
             "currency",
             "shipping_from_country",
             "incoterm",
-            "contact",
+            "supplier",
+            "start_date",
             "end_date",
+            "status",
+            "workflow_status",
             "expiration_period",
         )
 
@@ -39,6 +46,8 @@ class FrameworkAgreementLineSerializer(serializers.ModelSerializer):
 class FrameworkAgreementFilterOptionsSerializer(serializers.Serializer):
     coverage = serializers.ListField(child=serializers.CharField())
     region_countries_covered = serializers.ListField(child=serializers.CharField())
+    goods_service = serializers.ListField(child=serializers.CharField())
     item_category = serializers.ListField(child=serializers.CharField())
     item_sub_category = serializers.ListField(child=serializers.CharField())
-    last_updated = serializers.DateTimeField(allow_null=True)
+    description = serializers.ListField(child=serializers.CharField())
+    incoterm = serializers.ListField(child=serializers.CharField())

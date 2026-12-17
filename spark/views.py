@@ -1,4 +1,3 @@
-from django.db.models import Max
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, viewsets
@@ -21,8 +20,18 @@ class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewS
     serializer_class = FrameworkAgreementLineSerializer
     permission_classes = [IsAuthenticated, DenyGuestUserPermission]
     filterset_class = FrameworkAgreementLineFilterSet
-    search_fields = ("agreement_id", "item_category", "item_sub_category", "contact")
-    ordering_fields = ("agreement_id", "coverage", "region_countries_covered", "item_category", "unit_price", "end_date")
+    search_fields = ("agreement_id", "item_code", "description", "item_category", "item_sub_category")
+    ordering_fields = (
+        "agreement_id",
+        "coverage",
+        "region_countries_covered",
+        "goods_service",
+        "item_category",
+        "description",
+        "unit_price",
+        "start_date",
+        "end_date",
+    )
     ordering = ("agreement_id", "agreement_line_id")
 
     def get_queryset(self):
@@ -45,8 +54,10 @@ class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewS
         data = {
             "coverage": distinct_values("coverage"),
             "region_countries_covered": distinct_values("region_countries_covered"),
+            "goods_service": distinct_values("goods_service"),
             "item_category": distinct_values("item_category"),
             "item_sub_category": distinct_values("item_sub_category"),
-            "last_updated": FrameworkAgreementLine.objects.aggregate(last_updated=Max("synced_at"))["last_updated"],
+            "description": distinct_values("description"),
+            "incoterm": distinct_values("incoterm"),
         }
         return Response(FrameworkAgreementFilterOptionsSerializer(data).data)

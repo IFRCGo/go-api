@@ -27,6 +27,7 @@ from spark.framework_agreement import (
     get_coverage,
     get_coverage_info,
     get_expiration_period,
+    get_goods_service,
     get_item_categories,
     pull_framework_agreements,
 )
@@ -76,7 +77,7 @@ def framework_agreement_tables(**overrides) -> dict[str, list[FabricRow]]:
     return {
         "fct_agreement": [fct_agreement_row()],
         "dim_agreement_line": [agreement_line_row()],
-        "dim_product": [{"id": "P-AMBULANCE", "product_category": "TTRAAMBU"}],
+        "dim_product": [{"id": "P-AMBULANCE", "name": "Ambulance 4x4", "type": "Item", "product_category": "TTRAAMBU"}],
         # Product category tree: level 3 is the group, level 5 the category
         "dim_product_category": [
             {"category_code": "T", "name": "Transport", "level": "3"},
@@ -138,6 +139,14 @@ class FrameworkAgreementFieldRuleTest(TestCase):
         self.assertEqual(get_item_categories(None, categories, group_codes), (None, None))
         self.assertEqual(get_item_categories("UNKNOWN", categories, group_codes), (None, None))
 
+    def test_goods_service(self):
+        self.assertEqual(get_goods_service("Item", "Global Services"), "Goods")
+        self.assertEqual(get_goods_service("Service", "Global Items"), "Services")
+        self.assertEqual(get_goods_service(None, "Local Items"), "Goods")
+        self.assertEqual(get_goods_service(None, "Regional Services"), "Services")
+        self.assertIsNone(get_goods_service(None, "Local"))
+        self.assertIsNone(get_goods_service(None, None))
+
     def test_expiration_period(self):
         today = datetime.date(2026, 11, 23)
         for end_date, expected in [
@@ -181,7 +190,12 @@ class FrameworkAgreementPullTest(TestCase):
         self.assertEqual(line.currency, "USD")
         self.assertEqual(line.shipping_from_country, "VEN")
         self.assertEqual(line.incoterm, "DAP")
-        self.assertEqual(line.contact, "Vendor One")
+        self.assertEqual(line.supplier, "Vendor One")
+        self.assertEqual(line.item_code, "P-AMBULANCE")
+        self.assertEqual(line.item_name, "Ambulance 4x4")
+        self.assertEqual(line.product_type, "Item")
+        self.assertEqual(line.goods_service, "Goods")
+        self.assertEqual(line.description, "Ambulance 4x4")
         self.assertEqual(line.start_date, datetime.date(2026, 10, 1))
         self.assertEqual(line.end_date, datetime.date(2026, 11, 30))
 
@@ -203,6 +217,10 @@ class FrameworkAgreementPullTest(TestCase):
         self.assertIsNone(line.country)
         self.assertEqual(line.item_category, "Transport")
         self.assertEqual(line.item_sub_category, "Transports")
+        # No item: Goods / Service from the classification, description from the category
+        self.assertIsNone(line.item_code)
+        self.assertEqual(line.goods_service, "Services")
+        self.assertEqual(line.description, "Transports")
 
     def test_invalid_rows_are_skipped(self):
         tables = framework_agreement_tables(
@@ -326,6 +344,8 @@ class FrameworkAgreementApiTest(APITestCase):
                     agreement_line_id="PA-LIVE-1",
                     coverage="Local",
                     region_countries_covered="Venezuela",
+                    goods_service="Goods",
+                    description="Rice",
                     item_category="Food",
                     start_date=today - datetime.timedelta(days=10),
                     end_date=today + datetime.timedelta(days=10),
@@ -336,6 +356,8 @@ class FrameworkAgreementApiTest(APITestCase):
                     agreement_line_id="PA-NO-END-1",
                     coverage="Global",
                     region_countries_covered="Global",
+                    goods_service="Services",
+                    description="Freight forwarding, sea",
                     item_category="Services",
                     start_date=today,
                     end_date=None,
@@ -386,6 +408,10 @@ class FrameworkAgreementApiTest(APITestCase):
         self.assertEqual({row["agreement_id"] for row in results}, {"PA-LIVE", "PA-NO-END"})
         no_end = next(row for row in results if row["agreement_id"] == "PA-NO-END")
         self.assertEqual(no_end["expiration_period"], ExpirationPeriod.MONTHS_24_PLUS)
+        self.assertEqual(no_end["goods_service"], "Services")
+        self.assertEqual(no_end["status"], "Effective")
+        self.assertEqual(no_end["workflow_status"], "Approved")
+        self.assertNotIn("contact", no_end)
 
     def test_list_filters(self):
         self.authenticate()
@@ -393,9 +419,103 @@ class FrameworkAgreementApiTest(APITestCase):
         self.assert_200(response)
         self.assertEqual([row["agreement_id"] for row in response.json()["results"]], ["PA-LIVE"])
 
-        response = self.client.get(self.URL, {"item_category": "Services,Shelter"})
+        response = self.client.get(self.URL, {"item_category": ["Services", "Shelter"]})
         self.assert_200(response)
         self.assertEqual([row["agreement_id"] for row in response.json()["results"]], ["PA-NO-END"])
+
+        response = self.client.get(self.URL, {"coverage": "Local,Global"})
+        self.assert_200(response)
+        self.assertEqual([row["agreement_id"] for row in response.json()["results"]], ["PA-LIVE", "PA-NO-END"])
+
+        response = self.client.get(self.URL, {"goods_service": "Services"})
+        self.assert_200(response)
+        self.assertEqual([row["agreement_id"] for row in response.json()["results"]], ["PA-NO-END"])
+
+        response = self.client.get(self.URL, {"description": ["Freight forwarding, sea"]})
+        self.assert_200(response)
+        self.assertEqual([row["agreement_id"] for row in response.json()["results"]], ["PA-NO-END"])
+
+    def test_country_and_region_filters(self):
+        europe = RegionFactory.create(name=RegionName.EUROPE, label="Europe")
+        africa = RegionFactory.create(name=RegionName.AFRICA, label="Africa")
+        hungary = CountryFactory.create(name="Hungary", iso="HU", iso3="HUN", region=europe)
+        kenya = CountryFactory.create(name="Kenya", iso="KE", iso3="KEN", region=africa)
+        today = timezone.localdate()
+        common = dict(owner="IFRC", synced_at=timezone.now(), status="Effective", workflow_status="Approved", start_date=today)
+        FrameworkAgreementLine.objects.all().delete()
+        FrameworkAgreementLine.objects.bulk_create(
+            [
+                FrameworkAgreementLine(
+                    agreement_id="LOCAL-HU", agreement_line_id="1", coverage="Local", country=hungary, **common
+                ),
+                FrameworkAgreementLine(agreement_id="LOCAL-KE", agreement_line_id="2", coverage="Local", country=kenya, **common),
+                FrameworkAgreementLine(
+                    agreement_id="REGIONAL-EU", agreement_line_id="3", coverage="Regional", region=europe, **common
+                ),
+                FrameworkAgreementLine(
+                    agreement_id="REGIONAL-AF", agreement_line_id="4", coverage="Regional", region=africa, **common
+                ),
+                FrameworkAgreementLine(agreement_id="GLOBAL", agreement_line_id="5", coverage="Global", **common),
+            ]
+        )
+        self.authenticate()
+
+        # Every agreement usable in the country: its local ones, its region's ones and global ones
+        response = self.client.get(self.URL, {"country": hungary.pk})
+        self.assert_200(response)
+        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"LOCAL-HU", "REGIONAL-EU", "GLOBAL"})
+
+        response = self.client.get(self.URL, {"country": hungary.pk, "coverage": "Local"})
+        self.assert_200(response)
+        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"LOCAL-HU"})
+
+        response = self.client.get(self.URL, {"country": [hungary.pk, kenya.pk]})
+        self.assert_200(response)
+        self.assertEqual(
+            {row["agreement_id"] for row in response.json()["results"]},
+            {"LOCAL-HU", "LOCAL-KE", "REGIONAL-EU", "REGIONAL-AF", "GLOBAL"},
+        )
+
+        response = self.client.get(self.URL, {"region": europe.pk})
+        self.assert_200(response)
+        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"LOCAL-HU", "REGIONAL-EU", "GLOBAL"})
+
+        # Repeated parameters keep a value with a comma in one piece
+        FrameworkAgreementLine.objects.filter(agreement_id="GLOBAL").update(
+            item_category="Kits, Modules and Sets", incoterm="FCA"
+        )
+        response = self.client.get(self.URL, {"item_category": ["Kits, Modules and Sets"]})
+        self.assert_200(response)
+        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"GLOBAL"})
+
+        response = self.client.get(self.URL, {"incoterm": ["FCA"]})
+        self.assert_200(response)
+        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"GLOBAL"})
+        self.assertEqual(self.client.get(self.URL + "filter-options/").json()["incoterm"], ["FCA"])
+
+    def test_item_category_values_with_commas(self):
+        today = timezone.localdate()
+        common = dict(owner="IFRC", synced_at=timezone.now(), status="Effective", workflow_status="Approved", start_date=today)
+        FrameworkAgreementLine.objects.all().delete()
+        FrameworkAgreementLine.objects.bulk_create(
+            [
+                FrameworkAgreementLine(
+                    agreement_id="KITS", agreement_line_id="1", item_category="Kits, Modules and Sets", **common
+                ),
+                FrameworkAgreementLine(agreement_id="TEST-COMMA", agreement_line_id="2", item_category="test, test", **common),
+                FrameworkAgreementLine(agreement_id="TEST", agreement_line_id="3", item_category="test", **common),
+                FrameworkAgreementLine(agreement_id="OTHER", agreement_line_id="4", item_category="Transport", **common),
+            ]
+        )
+        self.authenticate()
+
+        # Repeated parameters: commas inside a value do not split it
+        response = self.client.get(self.URL, {"item_category": ["Kits, Modules and Sets", "test, test", "test"]})
+        self.assert_200(response)
+        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"KITS", "TEST-COMMA", "TEST"})
+
+        response = self.client.get(self.URL, {"item_category": ["does-not-exist"]})
+        self.assert_http_code(response, 400)
 
     def test_filter_options(self):
         self.authenticate()
@@ -403,5 +523,7 @@ class FrameworkAgreementApiTest(APITestCase):
         self.assert_200(response)
         data = response.json()
         self.assertEqual(data["coverage"], ["Global", "Local"])
+        self.assertEqual(data["goods_service"], ["Goods", "Services"])
         self.assertEqual(data["item_category"], ["Food", "Services"])
-        self.assertIsNotNone(data["last_updated"])
+        self.assertEqual(data["description"], ["Freight forwarding, sea", "Rice"])
+        self.assertNotIn("last_updated", data)

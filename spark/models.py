@@ -39,6 +39,8 @@ class DimAgreementLineStage(models.Model):
 
 class DimProductStage(models.Model):
     code = models.TextField()
+    name = models.TextField(null=True, blank=True)
+    type = models.TextField(null=True, blank=True)
     product_category = models.TextField(null=True, blank=True)
 
     def __str__(self):
@@ -101,6 +103,10 @@ class FrameworkAgreementLine(models.Model):
         REGIONAL = "Regional", _("Regional")
         LOCAL = "Local", _("Local")
 
+    class GoodsService(models.TextChoices):
+        GOODS = "Goods", _("Goods")
+        SERVICES = "Services", _("Services")
+
     agreement_id = models.TextField(verbose_name=_("agreement id"), db_index=True)
     agreement_line_id = models.TextField(verbose_name=_("agreement line id"), unique=True)
 
@@ -118,6 +124,11 @@ class FrameworkAgreementLine(models.Model):
     region = models.ForeignKey(
         Region, verbose_name=_("region"), null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
+    goods_service = models.TextField(verbose_name=_("goods / service"), choices=GoodsService.choices, null=True, blank=True)
+    item_code = models.TextField(verbose_name=_("item code"), null=True, blank=True)
+    item_name = models.TextField(verbose_name=_("item name"), null=True, blank=True)
+    product_type = models.TextField(verbose_name=_("product type"), null=True, blank=True)
+    description = models.TextField(verbose_name=_("description"), null=True, blank=True)
     item_category = models.TextField(verbose_name=_("item category"), null=True, blank=True)
     item_sub_category = models.TextField(verbose_name=_("item sub category"), null=True, blank=True)
     unit_price = models.DecimalField(verbose_name=_("unit price"), max_digits=38, decimal_places=18, null=True, blank=True)
@@ -125,7 +136,7 @@ class FrameworkAgreementLine(models.Model):
     currency = models.TextField(verbose_name=_("currency"), null=True, blank=True)
     shipping_from_country = models.TextField(verbose_name=_("shipping from country"), null=True, blank=True)
     incoterm = models.TextField(verbose_name=_("incoterm"), null=True, blank=True)
-    contact = models.TextField(verbose_name=_("contact"), null=True, blank=True)
+    supplier = models.TextField(verbose_name=_("supplier"), null=True, blank=True)
 
     # TODO(susilnem): Time of the successful pull, shown as "last updated"
     synced_at = models.DateTimeField(verbose_name=_("synced at"))

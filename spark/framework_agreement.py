@@ -117,6 +117,24 @@ def get_expiration_period(end_date: datetime.date | None, today: datetime.date) 
     return ExpirationPeriod.MONTHS_24_PLUS
 
 
+PRODUCT_TYPE_GOODS_SERVICE = {
+    "Item": FrameworkAgreementLine.GoodsService.GOODS,
+    "Service": FrameworkAgreementLine.GoodsService.SERVICES,
+}
+CLASSIFICATION_GOODS_SERVICE = {
+    "Items": FrameworkAgreementLine.GoodsService.GOODS,
+    "Services": FrameworkAgreementLine.GoodsService.SERVICES,
+}
+
+
+def get_goods_service(product_type: str | None, classification: str | None) -> str | None:
+    """From the item's product type. Lines without one use the second word of the PA Type (classification)."""
+    if product_type in PRODUCT_TYPE_GOODS_SERVICE:
+        return PRODUCT_TYPE_GOODS_SERVICE[product_type]
+    words = (classification or "").split()
+    return CLASSIFICATION_GOODS_SERVICE.get(words[1]) if len(words) > 1 else None
+
+
 def get_countries_by_iso2() -> dict[str, CountryInfo]:
     countries = {}
     for row in Country.objects.filter(iso__isnull=False).values("iso", "id", "name", "region_id", "region__name"):
@@ -153,7 +171,12 @@ def build_framework_agreement_lines(synced_at: datetime.datetime) -> dict[str, i
     # Only the products and vendors in use: Fabric has ~28k products and ~23k vendors
     used_products = DimAgreementLineStage.objects.exclude(product__isnull=True).values("product")
     used_vendors = FctAgreementStage.objects.exclude(vendor__isnull=True).values("vendor")
-    product_categories = dict(DimProductStage.objects.filter(code__in=used_products).values_list("code", "product_category"))
+    products = {
+        code: (name, product_type, category)
+        for code, name, product_type, category in DimProductStage.objects.filter(code__in=used_products).values_list(
+            "code", "name", "type", "product_category"
+        )
+    }
     # Whole category tree: needed to find each category's group
     categories = {
         code: (name, level) for code, name, level in DimProductCategoryStage.objects.values_list("category_code", "name", "level")
@@ -187,7 +210,8 @@ def build_framework_agreement_lines(synced_at: datetime.datetime) -> dict[str, i
             iso2 = get_business_unit_iso2(agreement.managing_business_unit_organizational_unit)
             coverage_info = get_coverage_info(coverage, countries.get(iso2) if iso2 else None)
             # The line's own category is mostly empty in Fabric
-            category_code = line.product_category or product_categories.get(line.product)
+            item_name, product_type, product_category = products.get(line.product, (None, None, None))
+            category_code = line.product_category or product_category
             item_category, item_sub_category = get_item_categories(category_code, categories, group_codes)
             bulk_manager.add(
                 FrameworkAgreementLine(
@@ -202,6 +226,11 @@ def build_framework_agreement_lines(synced_at: datetime.datetime) -> dict[str, i
                     region_countries_covered=coverage_info.region_countries_covered,
                     country_id=coverage_info.country_id,
                     region_id=coverage_info.region_id,
+                    goods_service=get_goods_service(product_type, agreement.classification),
+                    item_code=line.product,
+                    item_name=item_name,
+                    product_type=product_type,
+                    description=item_name or item_sub_category,
                     item_category=item_category,
                     item_sub_category=item_sub_category,
                     unit_price=line.price_per_unit,
@@ -209,7 +238,7 @@ def build_framework_agreement_lines(synced_at: datetime.datetime) -> dict[str, i
                     currency=agreement.currency_code,
                     shipping_from_country=vendor_countries.get(agreement.vendor),
                     incoterm=line.delivery_term,
-                    contact=vendor_names.get(agreement.vendor),
+                    supplier=vendor_names.get(agreement.vendor),
                     synced_at=synced_at,
                 )
             )

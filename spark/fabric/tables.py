@@ -66,6 +66,8 @@ DIM_PRODUCT = FabricTable(
     model=DimProductStage,
     columns={
         "id": "code",
+        "name": "name",
+        "type": "type",
         "product_category": "product_category",
     },
 )
