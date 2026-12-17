@@ -8,7 +8,7 @@ from spark.framework_agreement import pull_framework_agreements
 
 logger = logging.getLogger(__name__)
 
-LOCK_EXPIRE = 60 * 60  # 1 hour
+LOCK_EXPIRE = 60 * 60
 
 
 class Command(BaseCommand):
@@ -23,5 +23,6 @@ class Command(BaseCommand):
             try:
                 pull_framework_agreements()
             except Exception:
-                logger.error("SPARK Fabric pull failed, previous data kept", exc_info=True)
+                # Not logger.error: the re-raised exception is already the Sentry event
+                logger.warning("SPARK Fabric pull failed, previous data kept")
                 raise
