@@ -24,11 +24,13 @@ def clear_stage_tables(tables: list[FabricTable]):
     truncate_tables(*[table.model for table in tables])
 
 
-def _row_to_stage_kwargs(table: FabricTable, row: FabricRow) -> dict:
-    """Convert raw Fabric values to stage model values. Raises ValidationError for invalid rows."""
+def _row_to_stage_kwargs(fields: dict[str, models.Field], required_fields: list[str], row: FabricRow) -> dict:
+    """Convert raw Fabric values to stage model values. Raises ValidationError for invalid rows.
+
+    fields: Fabric column name -> stage model field, worked out once per table.
+    """
     kwargs = {}
-    for column, field_name in table.columns.items():
-        field = table.model._meta.get_field(field_name)
+    for column, field in fields.items():
         value = row.get(column)
         if isinstance(value, str):
             value = value.strip()
@@ -39,9 +41,9 @@ def _row_to_stage_kwargs(table: FabricTable, row: FabricRow) -> dict:
             # Fabric datetime2 has no timezone: store it as UTC
             if isinstance(field, models.DateTimeField) and timezone.is_naive(value):
                 value = timezone.make_aware(value, datetime.timezone.utc)
-        kwargs[field_name] = value
+        kwargs[field.name] = value
 
-    missing = [name for name in table.required_fields if kwargs.get(name) is None]
+    missing = [name for name in required_fields if kwargs.get(name) is None]
     if missing:
         raise ValidationError(f"Missing required fields: {missing}")
     return kwargs
@@ -56,11 +58,14 @@ def load_stage_tables(helper: BaseFabricHelper, tables: list[FabricTable]) -> di
     for table in tables:
         read_count = 0
         skipped_count = 0
+        # Same for every row of the table: work them out once
+        fields = {column: table.model._meta.get_field(field_name) for column, field_name in table.columns.items()}
+        required_fields = table.required_fields
         bulk_manager = BulkCreateManager(chunk_size=1000)
         for row_number, row in enumerate(helper.read_table(table.name, list(table.columns.keys())), start=1):
             read_count += 1
             try:
-                kwargs = _row_to_stage_kwargs(table, row)
+                kwargs = _row_to_stage_kwargs(fields, required_fields, row)
             except ValidationError as e:
                 skipped_count += 1
                 logger.warning("Skipping row %d in %s: %s", row_number, table.name, "; ".join(e.messages))
