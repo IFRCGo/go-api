@@ -2,6 +2,7 @@ import dataclasses
 import datetime
 import logging
 
+from dateutil.relativedelta import relativedelta
 from django.db import models, transaction
 from django.utils import timezone
 
@@ -58,9 +59,6 @@ class CoverageInfo:
     region_id: int | None = None
 
 
-# -- Field rules (client doc: IFRC Framework Agreements Dashboard - Data Field Documentation)
-
-
 def get_coverage(classification: str | None) -> str | None:
     """FA Geographical Coverage: first word of the PA Type (classification)."""
     first_word = (classification or "").strip().split(" ")[0]
@@ -70,13 +68,13 @@ def get_coverage(classification: str | None) -> str | None:
 
 
 def get_business_unit_iso2(organizational_unit: str | None) -> str | None:
-    """managing_business_unit_organizational_unit starts with the ISO2 country code (for example 'HU1')."""
+    """The organizational unit starts with the ISO2 country code, for example 'HU1'."""
     iso2 = (organizational_unit or "").strip()[:2].upper()
     return iso2 if len(iso2) == 2 else None
 
 
 def get_coverage_info(coverage: str | None, country: CountryInfo | None) -> CoverageInfo:
-    """Local -> business unit country, Regional -> its region, otherwise 'Global'."""
+    """Local -> business unit country, Regional -> its region, Global -> 'Global', otherwise empty."""
     if coverage == FrameworkAgreementLine.Coverage.LOCAL:
         if country is None:
             return CoverageInfo("")
@@ -85,7 +83,9 @@ def get_coverage_info(coverage: str | None, country: CountryInfo | None) -> Cove
         if country is None or country.region_id is None:
             return CoverageInfo("")
         return CoverageInfo(country.region_name or "", region_id=country.region_id)
-    return CoverageInfo(FrameworkAgreementLine.Coverage.GLOBAL)
+    if coverage == FrameworkAgreementLine.Coverage.GLOBAL:
+        return CoverageInfo(FrameworkAgreementLine.Coverage.GLOBAL)
+    return CoverageInfo("")
 
 
 def get_item_categories(
@@ -93,7 +93,7 @@ def get_item_categories(
     categories: dict[str, tuple[str | None, int | None]],
     group_codes: dict[str, str | None],
 ) -> tuple[str | None, str | None]:
-    """Item category (group, level 3) and sub category (the category itself) of a line's category."""
+    """Item category (the level 3 group) and sub category (the category itself) of a line."""
     if not category_code:
         return None, None
     name, level = categories.get(category_code, (None, None))
@@ -103,22 +103,18 @@ def get_item_categories(
 
 
 def get_expiration_period(end_date: datetime.date | None, today: datetime.date) -> str:
-    """Expiration Risk Category. No end date counts as 24+ Months."""
+    """No end date counts as 24+ Months (client rule)."""
     if end_date is None:
         return ExpirationPeriod.MONTHS_24_PLUS
-    months = (end_date.year - today.year) * 12 + (end_date.month - today.month)
-    if months < 0:
+    if end_date < today:
         return ExpirationPeriod.EXPIRED
-    if months <= 6:
+    if end_date <= today + relativedelta(months=6):
         return ExpirationPeriod.MONTHS_0_6
-    if months <= 12:
+    if end_date <= today + relativedelta(months=12):
         return ExpirationPeriod.MONTHS_6_12
-    if months <= 24:
+    if end_date <= today + relativedelta(months=24):
         return ExpirationPeriod.MONTHS_12_24
     return ExpirationPeriod.MONTHS_24_PLUS
-
-
-# -- Lookups
 
 
 def get_countries_by_iso2() -> dict[str, CountryInfo]:
@@ -130,7 +126,7 @@ def get_countries_by_iso2() -> dict[str, CountryInfo]:
 
 
 def get_vendor_countries(now: datetime.datetime, vendor_codes: models.QuerySet) -> dict[str, str | None]:
-    """Vendor code -> country of the address valid now (latest valid_from wins), for the given vendors only."""
+    """Latest valid_from wins when a vendor has several addresses valid now."""
     countries = {}
     queryset = (
         DimVendorPhysicalAddressStage.objects.filter(vendor_code__in=vendor_codes)
@@ -144,18 +140,21 @@ def get_vendor_countries(now: datetime.datetime, vendor_codes: models.QuerySet) 
     return countries
 
 
-# -- Build
-
-
 def build_framework_agreement_lines(synced_at: datetime.datetime) -> dict[str, int]:
     """Replace FrameworkAgreementLine rows with rows built from the stage tables."""
     logger.info("Building framework agreement lines from stage")
-    agreements = {agreement.agreement_id: agreement for agreement in FctAgreementStage.objects.all()}
-    # Only load the products and vendors that agreements use (the Fabric views hold ~28k products and ~23k vendors)
+    # First row of a duplicate agreement_id wins, same as for lines
+    agreements = {}
+    for agreement in FctAgreementStage.objects.order_by("agreement_id", "id"):
+        if agreement.agreement_id in agreements:
+            logger.warning("Skipping duplicate agreement %s", agreement.agreement_id)
+            continue
+        agreements[agreement.agreement_id] = agreement
+    # Only the products and vendors in use: Fabric has ~28k products and ~23k vendors
     used_products = DimAgreementLineStage.objects.exclude(product__isnull=True).values("product")
     used_vendors = FctAgreementStage.objects.exclude(vendor__isnull=True).values("vendor")
     product_categories = dict(DimProductStage.objects.filter(code__in=used_products).values_list("code", "product_category"))
-    # The whole category tree is needed to find each category's group (~3k rows)
+    # Whole category tree: needed to find each category's group
     categories = {
         code: (name, level) for code, name, level in DimProductCategoryStage.objects.values_list("category_code", "name", "level")
     }
@@ -166,10 +165,18 @@ def build_framework_agreement_lines(synced_at: datetime.datetime) -> dict[str, i
 
     built_count = 0
     skipped_count = 0
+    duplicate_count = 0
+    previous_line_id = None
     with transaction.atomic():
         truncate_tables(FrameworkAgreementLine)
         bulk_manager = BulkCreateManager(chunk_size=1000)
-        for line in DimAgreementLineStage.objects.order_by("agreement_line_id").iterator():
+        # Sorted by agreement_line_id, so duplicates come one after another
+        for line in DimAgreementLineStage.objects.order_by("agreement_line_id", "id").iterator():
+            if line.agreement_line_id == previous_line_id:
+                duplicate_count += 1
+                logger.warning("Skipping duplicate agreement line %s", line.agreement_line_id)
+                continue
+            previous_line_id = line.agreement_line_id
             agreement = agreements.get(line.agreement_id)
             if agreement is None:
                 skipped_count += 1
@@ -179,7 +186,7 @@ def build_framework_agreement_lines(synced_at: datetime.datetime) -> dict[str, i
             coverage = get_coverage(agreement.classification)
             iso2 = get_business_unit_iso2(agreement.managing_business_unit_organizational_unit)
             coverage_info = get_coverage_info(coverage, countries.get(iso2) if iso2 else None)
-            # The line's own category is mostly empty: fall back to the item's category
+            # The line's own category is mostly empty in Fabric
             category_code = line.product_category or product_categories.get(line.product)
             item_category, item_sub_category = get_item_categories(category_code, categories, group_codes)
             bulk_manager.add(
@@ -208,26 +215,26 @@ def build_framework_agreement_lines(synced_at: datetime.datetime) -> dict[str, i
             )
         bulk_manager.done()
 
-    logger.info("Built framework agreement lines: built=%d skipped=%d", built_count, skipped_count)
-    return {"built": built_count, "skipped": skipped_count}
+    logger.info(
+        "Built framework agreement lines: built=%d skipped=%d duplicates=%d",
+        built_count,
+        skipped_count,
+        duplicate_count,
+    )
+    return {"built": built_count, "skipped": skipped_count, "duplicates": duplicate_count}
 
 
 def pull_framework_agreements(helper: BaseFabricHelper | None = None) -> dict:
-    """Read the FA Fabric views, load them into stage, build FrameworkAgreementLine.
-
-    FrameworkAgreementLine only changes if every step succeeds, so a failed pull keeps the last good data.
-    """
+    """A failed pull keeps the last good data, and its stage rows for debugging until the next pull."""
     helper = helper or get_fabric_helper()
     synced_at = timezone.now()
     logger.info("SPARK framework agreement pull started")
     clear_stage_tables(FRAMEWORK_AGREEMENT_TABLES)
-    try:
-        tables = load_stage_tables(helper, FRAMEWORK_AGREEMENT_TABLES)
-        for table in (FCT_AGREEMENT, DIM_AGREEMENT_LINE):
-            if not table.model.objects.exists():
-                raise FrameworkAgreementPullError(f"No valid rows in {table.name}, keeping the previous data")
-        lines = build_framework_agreement_lines(synced_at)
-    finally:
-        clear_stage_tables(FRAMEWORK_AGREEMENT_TABLES)
+    tables = load_stage_tables(helper, FRAMEWORK_AGREEMENT_TABLES)
+    for table in (FCT_AGREEMENT, DIM_AGREEMENT_LINE):
+        if not table.model.objects.exists():
+            raise FrameworkAgreementPullError(f"No valid rows in {table.name}, keeping the previous data")
+    lines = build_framework_agreement_lines(synced_at)
+    clear_stage_tables(FRAMEWORK_AGREEMENT_TABLES)
     logger.info("SPARK framework agreement pull finished")
     return {"tables": tables, "framework_agreement_lines": lines}

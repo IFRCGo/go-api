@@ -30,7 +30,7 @@ from spark.framework_agreement import (
     get_item_categories,
     pull_framework_agreements,
 )
-from spark.models import FctAgreementStage, FrameworkAgreementLine
+from spark.models import DimAgreementLineStage, FctAgreementStage, FrameworkAgreementLine
 
 
 class DictFabricHelper(BaseFabricHelper):
@@ -120,7 +120,7 @@ class FrameworkAgreementFieldRuleTest(TestCase):
         self.assertEqual(get_coverage_info("Regional", hungary).region_id, 3)
         self.assertIsNone(get_coverage_info("Regional", hungary).country_id)
         self.assertEqual(get_coverage_info("Global", hungary).region_countries_covered, "Global")
-        self.assertEqual(get_coverage_info(None, hungary).region_countries_covered, "Global")
+        self.assertEqual(get_coverage_info(None, hungary).region_countries_covered, "")
         # Business unit country not in GO
         self.assertEqual(get_coverage_info("Local", None).region_countries_covered, "")
 
@@ -143,11 +143,14 @@ class FrameworkAgreementFieldRuleTest(TestCase):
         for end_date, expected in [
             (None, ExpirationPeriod.MONTHS_24_PLUS),
             (datetime.date(2026, 10, 31), ExpirationPeriod.EXPIRED),
-            (datetime.date(2026, 11, 30), ExpirationPeriod.MONTHS_0_6),
-            (datetime.date(2027, 5, 1), ExpirationPeriod.MONTHS_0_6),
+            (datetime.date(2026, 11, 22), ExpirationPeriod.EXPIRED),
+            (datetime.date(2026, 11, 23), ExpirationPeriod.MONTHS_0_6),
+            (datetime.date(2027, 5, 23), ExpirationPeriod.MONTHS_0_6),
+            (datetime.date(2027, 5, 24), ExpirationPeriod.MONTHS_6_12),
             (datetime.date(2027, 6, 1), ExpirationPeriod.MONTHS_6_12),
             (datetime.date(2027, 11, 1), ExpirationPeriod.MONTHS_6_12),
-            (datetime.date(2028, 11, 1), ExpirationPeriod.MONTHS_12_24),
+            (datetime.date(2028, 11, 23), ExpirationPeriod.MONTHS_12_24),
+            (datetime.date(2028, 11, 24), ExpirationPeriod.MONTHS_24_PLUS),
             (datetime.date(2028, 12, 1), ExpirationPeriod.MONTHS_24_PLUS),
         ]:
             with self.subTest(end_date=end_date):
@@ -162,7 +165,7 @@ class FrameworkAgreementPullTest(TestCase):
     def test_pull_builds_lines(self):
         summary = pull_framework_agreements(DictFabricHelper(framework_agreement_tables()))
 
-        self.assertEqual(summary["framework_agreement_lines"], {"built": 1, "skipped": 0})
+        self.assertEqual(summary["framework_agreement_lines"], {"built": 1, "skipped": 0, "duplicates": 0})
         line = FrameworkAgreementLine.objects.get()
         self.assertEqual(line.agreement_id, "PA-VE2601236")
         self.assertEqual(line.owner, "IFRC")
@@ -182,7 +185,6 @@ class FrameworkAgreementPullTest(TestCase):
         self.assertEqual(line.start_date, datetime.date(2026, 10, 1))
         self.assertEqual(line.end_date, datetime.date(2026, 11, 30))
 
-        # Stage tables are emptied after the build
         for table in FRAMEWORK_AGREEMENT_TABLES:
             self.assertFalse(table.model.objects.exists(), table.name)
 
@@ -220,6 +222,31 @@ class FrameworkAgreementPullTest(TestCase):
         self.assertEqual(summary["framework_agreement_lines"]["skipped"], 1)
         self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-1"])
 
+    def test_duplicate_lines_are_skipped(self):
+        tables = framework_agreement_tables(
+            dim_agreement_line=[
+                agreement_line_row(),
+                # Same id again from Fabric: kept once, the pull does not fail
+                agreement_line_row(price_per_unit="9.99"),
+            ],
+        )
+        summary = pull_framework_agreements(DictFabricHelper(tables))
+
+        self.assertEqual(summary["framework_agreement_lines"], {"built": 1, "skipped": 0, "duplicates": 1})
+        self.assertEqual(FrameworkAgreementLine.objects.get().unit_price, Decimal("5.50"))
+
+    def test_duplicate_agreements_keep_the_first(self):
+        tables = framework_agreement_tables(
+            fct_agreement=[
+                fct_agreement_row(),
+                # Same agreement_id again from Fabric, with another coverage
+                fct_agreement_row(classification="Global Items"),
+            ],
+        )
+        pull_framework_agreements(DictFabricHelper(tables))
+
+        self.assertEqual(FrameworkAgreementLine.objects.get().coverage, "Local")
+
     def test_pull_replaces_previous_lines(self):
         pull_framework_agreements(DictFabricHelper(framework_agreement_tables()))
         tables = framework_agreement_tables(
@@ -238,9 +265,14 @@ class FrameworkAgreementPullTest(TestCase):
             pull_framework_agreements(DictFabricHelper(framework_agreement_tables(fct_agreement=[])))
 
         self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-1"])
+        # Stage is kept for debugging
+        self.assertFalse(FctAgreementStage.objects.exists())
+        self.assertTrue(DimAgreementLineStage.objects.exists())
+
+        # The next good pull clears it
+        pull_framework_agreements(DictFabricHelper(framework_agreement_tables()))
         for table in FRAMEWORK_AGREEMENT_TABLES:
             self.assertFalse(table.model.objects.exists(), table.name)
-        self.assertFalse(FctAgreementStage.objects.exists())
 
     def test_error_during_copy_keeps_previous_lines(self):
         pull_framework_agreements(DictFabricHelper(framework_agreement_tables()))
@@ -261,8 +293,8 @@ class FrameworkAgreementPullTest(TestCase):
 
         # The clear and the copy are rolled back together: the old line is still there
         self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-1"])
-        for table in FRAMEWORK_AGREEMENT_TABLES:
-            self.assertFalse(table.model.objects.exists(), table.name)
+        # Stage is kept for debugging
+        self.assertEqual(DimAgreementLineStage.objects.count(), 2)
 
 
 class CsvFabricHelperTest(TestCase):
