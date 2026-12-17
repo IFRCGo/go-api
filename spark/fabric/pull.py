@@ -1,0 +1,82 @@
+import datetime
+import logging
+
+from django.core.exceptions import ValidationError
+from django.db import connection, models
+from django.utils import timezone
+
+from main.managers import BulkCreateManager
+
+from .helpers import BaseFabricHelper, FabricRow
+from .tables import FabricTable
+
+logger = logging.getLogger(__name__)
+
+
+def truncate_tables(*model_classes: type[models.Model]):
+    """Empty the tables without per-row delete signals (api.receivers.log_deletion logs every deleted row)."""
+    table_names = ", ".join(connection.ops.quote_name(model._meta.db_table) for model in model_classes)
+    with connection.cursor() as cursor:
+        cursor.execute(f"TRUNCATE TABLE {table_names} RESTART IDENTITY")
+
+
+def clear_stage_tables(tables: list[FabricTable]):
+    truncate_tables(*[table.model for table in tables])
+
+
+def _row_to_stage_kwargs(table: FabricTable, row: FabricRow) -> dict:
+    """Convert raw Fabric values to stage model values. Raises ValidationError for invalid rows."""
+    kwargs = {}
+    for column, field_name in table.columns.items():
+        field = table.model._meta.get_field(field_name)
+        value = row.get(column)
+        if isinstance(value, str):
+            value = value.strip()
+        if value in ("", None):
+            value = None
+        else:
+            value = field.to_python(value)
+            # Fabric datetime2 has no timezone: store it as UTC
+            if isinstance(field, models.DateTimeField) and timezone.is_naive(value):
+                value = timezone.make_aware(value, datetime.timezone.utc)
+        kwargs[field_name] = value
+
+    missing = [name for name in table.required_fields if kwargs.get(name) is None]
+    if missing:
+        raise ValidationError(f"Missing required fields: {missing}")
+    return kwargs
+
+
+def load_stage_tables(helper: BaseFabricHelper, tables: list[FabricTable]) -> dict[str, dict[str, int]]:
+    """Read each Fabric table and load its valid rows into the stage table.
+
+    Invalid rows are logged and skipped. Returns read/loaded/skipped counts per table.
+    """
+    summary = {}
+    for table in tables:
+        read_count = 0
+        skipped_count = 0
+        bulk_manager = BulkCreateManager(chunk_size=1000)
+        for row_number, row in enumerate(helper.read_table(table.name, list(table.columns.keys())), start=1):
+            read_count += 1
+            try:
+                kwargs = _row_to_stage_kwargs(table, row)
+            except ValidationError as e:
+                skipped_count += 1
+                logger.warning("Skipping row %d in %s: %s", row_number, table.name, "; ".join(e.messages))
+                continue
+            bulk_manager.add(table.model(**kwargs))
+        bulk_manager.done()
+        summary[table.name] = {
+            "read": read_count,
+            "loaded": read_count - skipped_count,
+            "skipped": skipped_count,
+        }
+        logger.info(
+            "Loaded %s into stage: read=%d loaded=%d skipped=%d",
+            table.name,
+            read_count,
+            read_count - skipped_count,
+            skipped_count,
+        )
+    return summary
