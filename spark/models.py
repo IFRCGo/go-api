@@ -117,7 +117,7 @@ class FrameworkAgreementLine(models.Model):
 
     owner = models.TextField(verbose_name=_("owner"))
     coverage = models.TextField(verbose_name=_("coverage"), choices=Coverage.choices, null=True, blank=True)
-    region_countries_covered = models.TextField(verbose_name=_("region / countries covered"))
+    region_countries_covered = models.TextField(verbose_name=_("region / countries covered"), null=True, blank=True)
     country = models.ForeignKey(
         Country, verbose_name=_("country"), null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
@@ -146,6 +146,7 @@ class FrameworkAgreementLine(models.Model):
     class Meta:
         verbose_name = _("framework agreement line")
         verbose_name_plural = _("framework agreement lines")
+        ordering = ("agreement_id", "agreement_line_id")
 
     def __str__(self):
         return f"{self.agreement_id} - {self.agreement_line_id}"

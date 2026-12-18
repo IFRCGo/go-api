@@ -31,6 +31,7 @@ def truncate_tables(*model_classes: type[models.Model]):
 
 def clear_stage_tables(tables: list[FabricTable]):
     truncate_tables(*[table.model for table in tables])
+    logger.info("Cleared stage tables: %s", ", ".join(table.name for table in tables))
 
 
 def _row_to_stage_kwargs(fields: dict[str, models.Field], required_fields: list[str], row: FabricRow) -> dict:
@@ -40,7 +41,8 @@ def _row_to_stage_kwargs(fields: dict[str, models.Field], required_fields: list[
     for column, field in fields.items():
         value = row.get(column)
         if isinstance(value, str):
-            value = value.strip()
+            # Postgres text cannot hold NUL
+            value = value.replace("\x00", "").strip()
         if value in ("", None):
             value = None
         else:
@@ -49,7 +51,8 @@ def _row_to_stage_kwargs(fields: dict[str, models.Field], required_fields: list[
                 # Size checks (decimal digits, bigint range): bulk_create would fail on them
                 field.run_validators(value)
             except ValidationError as e:
-                errors.append(f"{column}: {'; '.join(e.messages)}")
+                # Error codes only: the raw value can be a supplier name or a price, and goes to Sentry
+                errors.append(f"{column}: {', '.join(sorted({error.code or 'invalid' for error in e.error_list}))}")
                 continue
             # Fabric datetime2 has no timezone
             if isinstance(field, models.DateTimeField) and timezone.is_naive(value):
@@ -69,9 +72,8 @@ def _log_invalid_rows(table_name: str, message: str, *args):
         logger.error(message, *args)
 
 
-def load_stage_tables(helper: BaseFabricHelper, tables: list[FabricTable]) -> dict[str, dict[str, int]]:
+def load_stage_tables(helper: BaseFabricHelper, tables: list[FabricTable]):
     """Read each Fabric table into its stage table. Invalid rows are logged and skipped."""
-    summary = {}
     for table in tables:
         read_count = 0
         skipped_count = 0
@@ -101,11 +103,6 @@ def load_stage_tables(helper: BaseFabricHelper, tables: list[FabricTable]) -> di
                 error_count,
                 MAX_INVALID_ROW_ERRORS,
             )
-        summary[table.name] = {
-            "read": read_count,
-            "loaded": read_count - skipped_count,
-            "skipped": skipped_count,
-        }
         logger.info(
             "Loaded %s into stage: read=%d loaded=%d skipped=%d",
             table.name,
@@ -113,4 +110,3 @@ def load_stage_tables(helper: BaseFabricHelper, tables: list[FabricTable]) -> di
             read_count - skipped_count,
             skipped_count,
         )
-    return summary

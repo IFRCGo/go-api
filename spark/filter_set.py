@@ -14,7 +14,8 @@ class FrameworkAgreementLineFilterSet(filters.FilterSet):
         choices=FrameworkAgreementLine.GoodsService.choices,
         widget=filters.widgets.CSVWidget,
     )
-    region = filters.ModelMultipleChoiceFilter(queryset=Region.objects.all(), method="filter_region")
+    # Regional agreements of the regions (Power BI: Region Name = region / countries covered)
+    region = filters.ModelMultipleChoiceFilter(field_name="region", queryset=Region.objects.all())
     country = filters.ModelMultipleChoiceFilter(queryset=Country.objects.all(), method="filter_country")
     # Repeated parameters (?item_category=a&item_category=b): category names can contain commas
     item_category = filters.AllValuesMultipleFilter(field_name="item_category")
@@ -25,14 +26,6 @@ class FrameworkAgreementLineFilterSet(filters.FilterSet):
     class Meta:
         model = FrameworkAgreementLine
         fields = ()
-
-    def filter_region(self, queryset, name, value):
-        """Agreements usable in the regions: regional ones, local ones of their countries, and global ones."""
-        if not value:
-            return queryset
-        return queryset.filter(
-            Q(region__in=value) | Q(country__region__in=value) | Q(coverage=FrameworkAgreementLine.Coverage.GLOBAL)
-        )
 
     def filter_country(self, queryset, name, value):
         """Agreements usable in the countries: local ones, regional ones of their regions, and global ones."""

@@ -4,7 +4,7 @@ from django.core.management.base import BaseCommand
 
 from main.lock import RedisLockKey, redis_lock
 from main.sentry import SentryMonitor, sentry_cron_monitor
-from spark.framework_agreement import pull_framework_agreements
+from spark.fabric.run import pull_from_fabric
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ class Command(BaseCommand):
                 logger.warning("SPARK Fabric pull is already running, skipping this run")
                 return
             try:
-                pull_framework_agreements()
+                pull_from_fabric()
             except Exception:
                 # Not logger.error: the re-raised exception is already the Sentry event
                 logger.warning("SPARK Fabric pull failed, previous data kept")

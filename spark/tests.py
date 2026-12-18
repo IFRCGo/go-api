@@ -5,33 +5,37 @@ import typing
 from decimal import Decimal
 from unittest import mock
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from api.factories.country import CountryFactory
 from api.factories.region import RegionFactory
-from api.models import RegionName, ReversionDifferenceLog
+from api.models import CountryType, RegionName, ReversionDifferenceLog
 from main.test_case import APITestCase
-from spark.fabric.helpers import (
-    BaseFabricHelper,
-    CsvFabricHelper,
-    FabricReadError,
-    FabricRow,
-)
-from spark.fabric.tables import FRAMEWORK_AGREEMENT_TABLES
-from spark.framework_agreement import (
-    CountryInfo,
+from spark.common.rules import CountryInfo, get_countries_by_iso2, get_item_categories
+from spark.fabric.common_tables import COMMON_STAGE_TABLES
+from spark.fabric.framework_agreement.pipeline import FrameworkAgreementPipeline
+from spark.fabric.framework_agreement.rules import (
     ExpirationPeriod,
-    FrameworkAgreementPullError,
     get_business_unit_iso2,
     get_coverage,
     get_coverage_info,
     get_expiration_period,
     get_goods_service,
-    get_item_categories,
-    pull_framework_agreements,
 )
-from spark.models import DimAgreementLineStage, FctAgreementStage, FrameworkAgreementLine
+from spark.fabric.framework_agreement.tables import FRAMEWORK_AGREEMENT_STAGE_TABLES
+from spark.fabric.helpers import (
+    BaseFabricHelper,
+    CsvFabricHelper,
+    FabricReadError,
+    FabricRow,
+    get_fabric_helper,
+)
+from spark.fabric.pipeline import FabricPipeline, PipelineError
+from spark.fabric.run import SparkFabricPullError, pull_from_fabric
+from spark.models import DimAgreementLineStage, DimProductStage, FrameworkAgreementLine
+
+ALL_TABLES = COMMON_STAGE_TABLES + FRAMEWORK_AGREEMENT_STAGE_TABLES
 
 
 class DictFabricHelper(BaseFabricHelper):
@@ -121,9 +125,9 @@ class FrameworkAgreementFieldRuleTest(TestCase):
         self.assertEqual(get_coverage_info("Regional", hungary).region_id, 3)
         self.assertIsNone(get_coverage_info("Regional", hungary).country_id)
         self.assertEqual(get_coverage_info("Global", hungary).region_countries_covered, "Global")
-        self.assertEqual(get_coverage_info(None, hungary).region_countries_covered, "")
+        self.assertIsNone(get_coverage_info(None, hungary).region_countries_covered)
         # Business unit country not in GO
-        self.assertEqual(get_coverage_info("Local", None).region_countries_covered, "")
+        self.assertIsNone(get_coverage_info("Local", None).region_countries_covered)
 
     def test_item_categories(self):
         categories = {
@@ -139,27 +143,34 @@ class FrameworkAgreementFieldRuleTest(TestCase):
         self.assertEqual(get_item_categories(None, categories, group_codes), (None, None))
         self.assertEqual(get_item_categories("UNKNOWN", categories, group_codes), (None, None))
 
+    def test_region_names_follow_power_bi(self):
+        mena = RegionFactory.create(name=RegionName.MENA, label="MENA")
+        CountryFactory.create(name="Lebanon", iso="LB", iso3="LBN", region=mena)
+        self.assertEqual(get_countries_by_iso2()["LB"].region_name, "Middle East and North Africa")
+
     def test_goods_service(self):
-        self.assertEqual(get_goods_service("Item", "Global Services"), "Goods")
-        self.assertEqual(get_goods_service("Service", "Global Items"), "Services")
-        self.assertEqual(get_goods_service(None, "Local Items"), "Goods")
-        self.assertEqual(get_goods_service(None, "Regional Services"), "Services")
-        self.assertIsNone(get_goods_service(None, "Local"))
-        self.assertIsNone(get_goods_service(None, None))
+        # Item lines: product type, other types as they are
+        self.assertEqual(get_goods_service("P-1", "Item", "Global Services"), "Goods")
+        self.assertEqual(get_goods_service("P-1", "Service", "Global Items"), "Services")
+        self.assertEqual(get_goods_service("P-1", "Kit", "Global Items"), "Kit")
+        self.assertIsNone(get_goods_service("P-1", None, "Global Items"))
+        # No item: PA Type
+        self.assertEqual(get_goods_service(None, None, "Local Items"), "Goods")
+        self.assertEqual(get_goods_service("", None, "Regional Services"), "Services")
+        self.assertIsNone(get_goods_service(None, None, "Local"))
+        self.assertIsNone(get_goods_service(None, None, None))
 
     def test_expiration_period(self):
         today = datetime.date(2026, 11, 23)
         for end_date, expected in [
             (None, ExpirationPeriod.MONTHS_24_PLUS),
             (datetime.date(2026, 10, 31), ExpirationPeriod.EXPIRED),
-            (datetime.date(2026, 11, 22), ExpirationPeriod.EXPIRED),
-            (datetime.date(2026, 11, 23), ExpirationPeriod.MONTHS_0_6),
-            (datetime.date(2027, 5, 23), ExpirationPeriod.MONTHS_0_6),
-            (datetime.date(2027, 5, 24), ExpirationPeriod.MONTHS_6_12),
+            # Whole months only: earlier this month is still 0 months
+            (datetime.date(2026, 11, 1), ExpirationPeriod.MONTHS_0_6),
+            (datetime.date(2027, 5, 31), ExpirationPeriod.MONTHS_0_6),
             (datetime.date(2027, 6, 1), ExpirationPeriod.MONTHS_6_12),
-            (datetime.date(2027, 11, 1), ExpirationPeriod.MONTHS_6_12),
-            (datetime.date(2028, 11, 23), ExpirationPeriod.MONTHS_12_24),
-            (datetime.date(2028, 11, 24), ExpirationPeriod.MONTHS_24_PLUS),
+            (datetime.date(2027, 11, 30), ExpirationPeriod.MONTHS_6_12),
+            (datetime.date(2028, 11, 30), ExpirationPeriod.MONTHS_12_24),
             (datetime.date(2028, 12, 1), ExpirationPeriod.MONTHS_24_PLUS),
         ]:
             with self.subTest(end_date=end_date):
@@ -172,9 +183,8 @@ class FrameworkAgreementPullTest(TestCase):
         self.venezuela = CountryFactory.create(name="Venezuela", iso="VE", iso3="VEN", region=self.americas)
 
     def test_pull_builds_lines(self):
-        summary = pull_framework_agreements(DictFabricHelper(framework_agreement_tables()))
+        pull_from_fabric(DictFabricHelper(framework_agreement_tables()))
 
-        self.assertEqual(summary["framework_agreement_lines"], {"built": 1, "skipped": 0, "duplicates": 0})
         line = FrameworkAgreementLine.objects.get()
         self.assertEqual(line.agreement_id, "PA-VE2601236")
         self.assertEqual(line.owner, "IFRC")
@@ -199,7 +209,7 @@ class FrameworkAgreementPullTest(TestCase):
         self.assertEqual(line.start_date, datetime.date(2026, 10, 1))
         self.assertEqual(line.end_date, datetime.date(2026, 11, 30))
 
-        for table in FRAMEWORK_AGREEMENT_TABLES:
+        for table in ALL_TABLES:
             self.assertFalse(table.model.objects.exists(), table.name)
 
     def test_regional_coverage_and_line_category(self):
@@ -208,7 +218,7 @@ class FrameworkAgreementPullTest(TestCase):
             # No product, the line's own category is used
             dim_agreement_line=[agreement_line_row(product="", product_category="TTRA")],
         )
-        pull_framework_agreements(DictFabricHelper(tables))
+        pull_from_fabric(DictFabricHelper(tables))
 
         line = FrameworkAgreementLine.objects.get()
         self.assertEqual(line.coverage, "Regional")
@@ -234,11 +244,47 @@ class FrameworkAgreementPullTest(TestCase):
                 agreement_line_row(agreement_line_id="PA-XX-1", agreement_id="PA-XX"),
             ],
         )
-        summary = pull_framework_agreements(DictFabricHelper(tables))
+        with (
+            self.assertLogs("spark.fabric.pull", level="INFO") as logs,
+            mock.patch("spark.fabric.pull.sentry_sdk.new_scope") as new_scope,
+        ):
+            pull_from_fabric(DictFabricHelper(tables))
 
-        self.assertEqual(summary["tables"]["dim_agreement_line"], {"read": 4, "loaded": 2, "skipped": 2})
-        self.assertEqual(summary["framework_agreement_lines"]["skipped"], 1)
+        errors = [line for line in logs.output if line.startswith("ERROR")]
+        # One error per bad column, grouped into one Sentry issue by fingerprint
+        self.assertEqual(len(errors), 2)
+        self.assertIn("row 2 in dim_agreement_line: agreement_line_id: missing", errors[0])
+        # Error code only, not the raw value
+        self.assertIn("row 3 in dim_agreement_line: price_per_unit: invalid", errors[1])
+        self.assertNotIn("abc", errors[1])
+        self.assertIn("INFO:spark.fabric.pull:Loaded dim_agreement_line into stage: read=4 loaded=2 skipped=2", logs.output)
+        scope = new_scope.return_value.__enter__.return_value
+        scope.set_tag.assert_called_with("spark_fabric_table", "dim_agreement_line")
+        self.assertEqual(scope.fingerprint, ["spark-fabric-invalid-row"])
         self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-1"])
+
+    def test_out_of_range_values_are_skipped_and_errors_capped(self):
+        bad_lines = [
+            # More integer digits than DecimalField(38, 18) allows
+            agreement_line_row(agreement_line_id=f"PA-BIG-{i}", price_per_unit="1e25")
+            for i in range(12)
+        ]
+        tables = framework_agreement_tables(dim_agreement_line=[agreement_line_row(), *bad_lines])
+        with self.assertLogs("spark.fabric.pull", level="INFO") as logs:
+            pull_from_fabric(DictFabricHelper(tables))
+
+        self.assertIn("INFO:spark.fabric.pull:Loaded dim_agreement_line into stage: read=13 loaded=1 skipped=12", logs.output)
+        errors = [line for line in logs.output if line.startswith("ERROR")]
+        # First 10 errors, then one summary
+        self.assertEqual(len(errors), 11)
+        self.assertIn("Skipped 12 invalid rows in dim_agreement_line (12 errors, first 10 logged)", errors[-1])
+
+    def test_nul_characters_are_stripped(self):
+        tables = framework_agreement_tables(
+            dim_product=[{"id": "P-AMBULANCE", "name": "Ambulance\x00 4x4", "type": "Item", "product_category": "TTRAAMBU"}],
+        )
+        pull_from_fabric(DictFabricHelper(tables))
+        self.assertEqual(FrameworkAgreementLine.objects.get().item_name, "Ambulance 4x4")
 
     def test_duplicate_lines_are_skipped(self):
         tables = framework_agreement_tables(
@@ -248,9 +294,8 @@ class FrameworkAgreementPullTest(TestCase):
                 agreement_line_row(price_per_unit="9.99"),
             ],
         )
-        summary = pull_framework_agreements(DictFabricHelper(tables))
+        pull_from_fabric(DictFabricHelper(tables))
 
-        self.assertEqual(summary["framework_agreement_lines"], {"built": 1, "skipped": 0, "duplicates": 1})
         self.assertEqual(FrameworkAgreementLine.objects.get().unit_price, Decimal("5.50"))
 
     def test_duplicate_agreements_keep_the_first(self):
@@ -261,39 +306,100 @@ class FrameworkAgreementPullTest(TestCase):
                 fct_agreement_row(classification="Global Items"),
             ],
         )
-        pull_framework_agreements(DictFabricHelper(tables))
+        pull_from_fabric(DictFabricHelper(tables))
 
         self.assertEqual(FrameworkAgreementLine.objects.get().coverage, "Local")
 
     def test_pull_replaces_previous_lines(self):
-        pull_framework_agreements(DictFabricHelper(framework_agreement_tables()))
+        pull_from_fabric(DictFabricHelper(framework_agreement_tables()))
         tables = framework_agreement_tables(
             dim_agreement_line=[agreement_line_row(agreement_line_id="PA-VE2601236-2")],
         )
-        pull_framework_agreements(DictFabricHelper(tables))
+        pull_from_fabric(DictFabricHelper(tables))
 
         self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-2"])
         # Replacing rows must not write a deletion log per row
         self.assertFalse(ReversionDifferenceLog.objects.filter(action="Deleted").exists())
 
     def test_failed_pull_keeps_previous_lines(self):
-        pull_framework_agreements(DictFabricHelper(framework_agreement_tables()))
+        pull_from_fabric(DictFabricHelper(framework_agreement_tables()))
 
-        with self.assertRaises(FrameworkAgreementPullError):
-            pull_framework_agreements(DictFabricHelper(framework_agreement_tables(fct_agreement=[])))
+        with self.assertRaises(SparkFabricPullError):
+            pull_from_fabric(DictFabricHelper(framework_agreement_tables(fct_agreement=[])))
 
         self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-1"])
         # Stage is kept for debugging
-        self.assertFalse(FctAgreementStage.objects.exists())
-        self.assertTrue(DimAgreementLineStage.objects.exists())
+        self.assertTrue(DimProductStage.objects.exists())
 
         # The next good pull clears it
-        pull_framework_agreements(DictFabricHelper(framework_agreement_tables()))
-        for table in FRAMEWORK_AGREEMENT_TABLES:
+        pull_from_fabric(DictFabricHelper(framework_agreement_tables()))
+        for table in ALL_TABLES:
             self.assertFalse(table.model.objects.exists(), table.name)
 
+    def test_no_buildable_lines_keeps_previous_lines(self):
+        pull_from_fabric(DictFabricHelper(framework_agreement_tables()))
+
+        # Lines point to an agreement that is not in fct_agreement: nothing to build
+        tables = framework_agreement_tables(dim_agreement_line=[agreement_line_row(agreement_id="PA-OTHER")])
+        with self.assertRaises(SparkFabricPullError):
+            pull_from_fabric(DictFabricHelper(tables))
+
+        self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-1"])
+
+    def test_failed_pipeline_does_not_stop_the_others(self):
+        class BrokenPipeline(FabricPipeline[FrameworkAgreementLine]):
+            name = "broken"
+            stage_tables = []
+            required_stage_tables = []
+            live_model = FrameworkAgreementLine
+
+            def transform(self, synced_at):
+                raise RuntimeError("transform failed")
+
+        with self.assertLogs("spark.fabric.run", level="WARNING") as logs:
+            with self.assertRaises(SparkFabricPullError):
+                pull_from_fabric(
+                    DictFabricHelper(framework_agreement_tables()),
+                    pipelines=[BrokenPipeline, FrameworkAgreementPipeline],
+                )
+
+        self.assertIn("SPARK broken pipeline failed", logs.output[0])
+        # The other pipeline still loaded its lines; stage is kept for debugging
+        self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-1"])
+        self.assertTrue(DimProductStage.objects.exists())
+
+    def test_pipeline_without_setup_fails_on_import(self):
+        with self.assertRaises(NotImplementedError):
+
+            class IncompletePipeline(FabricPipeline[FrameworkAgreementLine]):
+                name = "incomplete"
+
+                def transform(self, synced_at):
+                    return iter(())
+
+    def test_load_with_no_rows_keeps_previous_lines(self):
+        pull_from_fabric(DictFabricHelper(framework_agreement_tables()))
+        with self.assertRaises(PipelineError):
+            FrameworkAgreementPipeline().load(iter(()))
+        self.assertEqual(FrameworkAgreementLine.objects.count(), 1)
+
+    def test_common_load_failure_stops_before_any_build(self):
+        pull_from_fabric(DictFabricHelper(framework_agreement_tables()))
+
+        class MissingProductHelper(DictFabricHelper):
+            def read_table(self, table, columns):
+                if table == "dim_product":
+                    raise FabricReadError("dim_product not found")
+                return super().read_table(table, columns)
+
+        tables = framework_agreement_tables(dim_agreement_line=[agreement_line_row(agreement_line_id="PA-NEW-1")])
+        with self.assertRaises(FabricReadError):
+            pull_from_fabric(MissingProductHelper(tables))
+
+        self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-1"])
+
     def test_error_during_copy_keeps_previous_lines(self):
-        pull_framework_agreements(DictFabricHelper(framework_agreement_tables()))
+        pull_from_fabric(DictFabricHelper(framework_agreement_tables()))
         tables = framework_agreement_tables(
             dim_agreement_line=[
                 agreement_line_row(agreement_line_id="PA-VE2601236-2"),
@@ -303,11 +409,11 @@ class FrameworkAgreementPullTest(TestCase):
 
         # Fail on the second new line: the live table is already cleared at that point
         with mock.patch(
-            "spark.framework_agreement.get_item_categories",
+            "spark.fabric.framework_agreement.pipeline.get_item_categories",
             side_effect=[("Transport", "Ambulance"), RuntimeError("copy failed")],
         ):
-            with self.assertRaises(RuntimeError):
-                pull_framework_agreements(DictFabricHelper(tables))
+            with self.assertRaises(SparkFabricPullError):
+                pull_from_fabric(DictFabricHelper(tables))
 
         # The clear and the copy are rolled back together: the old line is still there
         self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-1"])
@@ -327,6 +433,17 @@ class CsvFabricHelperTest(TestCase):
                 list(helper.read_table("dim_vendor", ["code", "missing"]))
             with self.assertRaises(FabricReadError):
                 list(helper.read_table("not_a_table", ["code"]))
+
+
+class GetFabricHelperTest(TestCase):
+    @override_settings(GO_ENVIRONMENT="production")
+    def test_no_csv_reader_outside_development(self):
+        with self.assertRaises(FabricReadError):
+            get_fabric_helper()
+
+    @override_settings(GO_ENVIRONMENT="development")
+    def test_csv_reader_in_development(self):
+        self.assertIsInstance(get_fabric_helper(), CsvFabricHelper)
 
 
 class FrameworkAgreementApiTest(APITestCase):
@@ -409,6 +526,8 @@ class FrameworkAgreementApiTest(APITestCase):
         no_end = next(row for row in results if row["agreement_id"] == "PA-NO-END")
         self.assertEqual(no_end["expiration_period"], ExpirationPeriod.MONTHS_24_PLUS)
         self.assertEqual(no_end["goods_service"], "Services")
+        for field in ("supplier", "unit_price", "currency", "shipping_from_country"):
+            self.assertNotIn(field, no_end)
         self.assertEqual(no_end["status"], "Effective")
         self.assertEqual(no_end["workflow_status"], "Approved")
         self.assertNotIn("contact", no_end)
@@ -476,9 +595,10 @@ class FrameworkAgreementApiTest(APITestCase):
             {"LOCAL-HU", "LOCAL-KE", "REGIONAL-EU", "REGIONAL-AF", "GLOBAL"},
         )
 
+        # Region: regional agreements of the region only, as in Power BI
         response = self.client.get(self.URL, {"region": europe.pk})
         self.assert_200(response)
-        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"LOCAL-HU", "REGIONAL-EU", "GLOBAL"})
+        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"REGIONAL-EU"})
 
         # Repeated parameters keep a value with a comma in one piece
         FrameworkAgreementLine.objects.filter(agreement_id="GLOBAL").update(
@@ -516,6 +636,41 @@ class FrameworkAgreementApiTest(APITestCase):
 
         response = self.client.get(self.URL, {"item_category": ["does-not-exist"]})
         self.assert_http_code(response, 400)
+
+    def test_aggregated(self):
+        europe = RegionFactory.create(name=RegionName.EUROPE, label="Europe")
+        country = dict(region=europe, record_type=CountryType.COUNTRY, independent=True, is_deprecated=False)
+        hungary = CountryFactory.create(name="Hungary", iso="HU", iso3="HUN", **country)
+        CountryFactory.create(name="Austria", iso="AT", iso3="AUT", **country)
+        CountryFactory.create(name="Old", iso="XO", iso3="XOO", **{**country, "is_deprecated": True})
+        FrameworkAgreementLine.objects.filter(agreement_id="PA-LIVE").update(country=hungary)
+        FrameworkAgreementLine.objects.create(
+            agreement_id="PA-REGIONAL",
+            agreement_line_id="PA-REGIONAL-1",
+            coverage="Regional",
+            region=europe,
+            owner="IFRC",
+            status="Effective",
+            workflow_status="Approved",
+            start_date=timezone.localdate(),
+            synced_at=timezone.now(),
+        )
+        # Second line of the same agreement: counted once
+        line = FrameworkAgreementLine.objects.get(agreement_id="PA-LIVE")
+        line.pk = None
+        line.agreement_line_id = "PA-LIVE-2"
+        line.item_category = "Shelter"
+        line.save()
+        self.authenticate()
+
+        response = self.client.get(self.URL + "aggregated/")
+        self.assert_200(response)
+        # Expired, future and not approved agreements are left out.
+        # Countries: Hungary (local) and every active country of Europe (regional), counted once
+        self.assertEqual(response.json(), {"framework_agreements": 3, "countries_covered": 2, "item_categories_covered": 3})
+
+        response = self.client.get(self.URL + "aggregated/", {"coverage": "Global"})
+        self.assertEqual(response.json(), {"framework_agreements": 1, "countries_covered": 0, "item_categories_covered": 1})
 
     def test_filter_options(self):
         self.authenticate()

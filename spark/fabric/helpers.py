@@ -5,7 +5,8 @@ import typing
 
 from django.conf import settings
 
-FabricRow = dict[str, str | None]
+# Strings from CSV, typed values (Decimal, date, int) from the SQL reader
+FabricRow = dict[str, typing.Any]
 
 
 class FabricReadError(Exception):
@@ -41,4 +42,7 @@ class CsvFabricHelper(BaseFabricHelper):
 
 
 def get_fabric_helper() -> BaseFabricHelper:
+    if settings.GO_ENVIRONMENT != "development":
+        # TODO(susilnem): Fabric SQL reader (A5.1.1)
+        raise FabricReadError(f"No Fabric reader for {settings.GO_ENVIRONMENT} yet, only the local CSV reader")
     return CsvFabricHelper(settings.FABRIC_CSV_DIR)

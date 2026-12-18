@@ -1,3 +1,4 @@
+from django.db.models import Count, Q
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, viewsets
@@ -5,10 +6,13 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from api.models import Country, CountryType
 from main.permissions import DenyGuestUserPermission
 from spark.filter_set import FrameworkAgreementLineFilterSet
 from spark.models import FrameworkAgreementLine
+from spark.pagination import SparkPagination
 from spark.serializers import (
+    FrameworkAgreementAggregatedSerializer,
     FrameworkAgreementFilterOptionsSerializer,
     FrameworkAgreementLineSerializer,
 )
@@ -19,6 +23,7 @@ class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewS
 
     serializer_class = FrameworkAgreementLineSerializer
     permission_classes = [IsAuthenticated, DenyGuestUserPermission]
+    pagination_class = SparkPagination
     filterset_class = FrameworkAgreementLineFilterSet
     search_fields = ("agreement_id", "item_code", "description", "item_category", "item_sub_category")
     ordering_fields = (
@@ -28,14 +33,33 @@ class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewS
         "goods_service",
         "item_category",
         "description",
-        "unit_price",
         "start_date",
         "end_date",
     )
-    ordering = ("agreement_id", "agreement_line_id")
 
     def get_queryset(self):
         return FrameworkAgreementLine.objects.live(timezone.localdate())
+
+    @extend_schema(responses=FrameworkAgreementAggregatedSerializer)
+    @action(detail=False, methods=["get"], pagination_class=None)
+    def aggregated(self, request):
+        """Key figures for the live agreements matching the list filters."""
+        queryset = self.filter_queryset(self.get_queryset())
+        data = queryset.aggregate(
+            framework_agreements=Count("agreement_id", distinct=True),
+            item_categories_covered=Count("item_category", distinct=True, filter=~Q(item_category="")),
+        )
+        # Client rule: countries of local agreements plus every country in the regions of regional ones
+        data["countries_covered"] = Country.objects.filter(
+            Q(id__in=queryset.filter(coverage=FrameworkAgreementLine.Coverage.LOCAL).values("country"))
+            | Q(
+                region__in=queryset.filter(coverage=FrameworkAgreementLine.Coverage.REGIONAL).values("region"),
+                record_type=CountryType.COUNTRY,
+                independent=True,
+                is_deprecated=False,
+            )
+        ).count()
+        return Response(FrameworkAgreementAggregatedSerializer(data).data)
 
     @extend_schema(responses=FrameworkAgreementFilterOptionsSerializer, filters=False)
     @action(detail=False, methods=["get"], url_path="filter-options", pagination_class=None)

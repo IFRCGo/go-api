@@ -21,6 +21,14 @@ class FrameworkAgreementLineAdmin(ReadOnlyMixin, admin.ModelAdmin):
         "synced_at",
     )
     list_filter = ("coverage", "status", "workflow_status", "item_category")
-    search_fields = ("agreement_id", "agreement_line_id", "item_category", "item_sub_category", "item_code", "description", "supplier")
+    search_fields = (
+        "agreement_id",
+        "agreement_line_id",
+        "item_category",
+        "item_sub_category",
+        "item_code",
+        "description",
+        "supplier",
+    )
     list_select_related = ("country", "region")
     ordering = ("agreement_id", "agreement_line_id")

@@ -2,11 +2,15 @@ from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from spark.framework_agreement import ExpirationPeriod, get_expiration_period
+from spark.fabric.framework_agreement.rules import (
+    ExpirationPeriod,
+    get_expiration_period,
+)
 from spark.models import FrameworkAgreementLine
 
 
 class FrameworkAgreementLineSerializer(serializers.ModelSerializer):
+    # TODO(susilnem): Add supplier, unit price, currency and shipping from once the client decides who may see them
     expiration_period = serializers.SerializerMethodField()
 
     class Meta:
@@ -25,12 +29,8 @@ class FrameworkAgreementLineSerializer(serializers.ModelSerializer):
             "description",
             "item_category",
             "item_sub_category",
-            "unit_price",
             "unit_of_measure",
-            "currency",
-            "shipping_from_country",
             "incoterm",
-            "supplier",
             "start_date",
             "end_date",
             "status",
@@ -51,3 +51,9 @@ class FrameworkAgreementFilterOptionsSerializer(serializers.Serializer):
     item_sub_category = serializers.ListField(child=serializers.CharField())
     description = serializers.ListField(child=serializers.CharField())
     incoterm = serializers.ListField(child=serializers.CharField())
+
+
+class FrameworkAgreementAggregatedSerializer(serializers.Serializer):
+    framework_agreements = serializers.IntegerField()
+    countries_covered = serializers.IntegerField()
+    item_categories_covered = serializers.IntegerField()
