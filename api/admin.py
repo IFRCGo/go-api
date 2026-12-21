@@ -1414,21 +1414,11 @@ class ReversionDifferenceLogAdmin(admin.ModelAdmin):
 class CountryOfFieldReportToReviewAdmin(admin.ModelAdmin):
     list_display = ("country",)
 
-    @classmethod
-    def has_delete_permission(cls, request, obj=None):
-        return request.user.is_superuser
-
-    @classmethod
-    def has_view_permission(cls, request, obj=None):
-        return request.user.is_superuser
-
-    @classmethod
-    def has_change_permission(cls, request, obj=None):
-        return request.user.is_superuser
-
-    @classmethod
-    def has_add_permission(cls, request, obj=None):
-        return request.user.is_superuser
+    # No permission overrides here: this relies on Django's default
+    # has_*_permission() checks (request.user.has_perm(...)), so access can
+    # be granted to non-superusers via the model's add/change/delete/view
+    # permissions (e.g. assigned through a Group), instead of requiring
+    # is_superuser.
 
 
 @admin.register(models.EventSeverityLevelHistory)
