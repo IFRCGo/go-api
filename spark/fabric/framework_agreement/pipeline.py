@@ -1,4 +1,6 @@
+import collections
 import datetime
+import logging
 import typing
 
 from spark.common.rules import get_countries_by_iso2, get_item_categories
@@ -25,6 +27,8 @@ from spark.models import (
     FrameworkAgreementLine,
     ProductCategoryHierarchyStage,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class FrameworkAgreementPipeline(FabricPipeline[FrameworkAgreementLine]):
@@ -62,12 +66,18 @@ class FrameworkAgreementPipeline(FabricPipeline[FrameworkAgreementLine]):
         vendor_names = dict(DimVendorStage.objects.filter(code__in=used_vendors).values_list("code", "name"))
         vendor_countries = get_vendor_countries(synced_at, used_vendors)
         countries = get_countries_by_iso2()
+        # Business units with no GO country (Local) or region (Regional): those lines miss the map and filters
+        unresolved_business_units: dict[str, set[str]] = collections.defaultdict(set)
 
         for line in lines.iterator():
             agreement = agreements[line.agreement_id]
             coverage = get_coverage(agreement.classification)
-            iso2 = get_business_unit_iso2(agreement.managing_business_unit_organizational_unit)
+            business_unit = agreement.managing_business_unit_organizational_unit
+            iso2 = get_business_unit_iso2(business_unit)
             coverage_info = get_coverage_info(coverage, countries.get(iso2) if iso2 else None)
+            if coverage in (FrameworkAgreementLine.Coverage.LOCAL, FrameworkAgreementLine.Coverage.REGIONAL):
+                if coverage_info.country_id is None and coverage_info.region_id is None:
+                    unresolved_business_units[coverage].add(business_unit or "<empty>")
             # TODO(susilnem): Use PA Line Item/Procurement Category - Group Name once IM adds it to dim_agreement_line
             # The line's own category is mostly empty in Fabric
             item_name, product_type, product_category = products.get(line.product, (None, None, None))
@@ -99,4 +109,11 @@ class FrameworkAgreementPipeline(FabricPipeline[FrameworkAgreementLine]):
                 incoterm=line.delivery_term,
                 supplier=vendor_names.get(agreement.vendor),
                 synced_at=synced_at,
+            )
+
+        for coverage, business_units in unresolved_business_units.items():
+            logger.warning(
+                "%s agreements with no GO country or region for business units: %s",
+                coverage,
+                ", ".join(sorted(business_units)),
             )

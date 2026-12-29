@@ -97,6 +97,8 @@ class FrameworkAgreementLine(models.Model):
 
     LIVE_WORKFLOW_STATUS = "Approved"
     LIVE_STATUS = "Effective"
+    # Shown to IFRC users only (spark.permissions.is_spark_ifrc_user), in the API and the admin
+    IFRC_ONLY_FIELDS = ("supplier", "unit_price", "currency", "shipping_from_country")
 
     class Coverage(models.TextChoices):
         GLOBAL = "Global", _("Global")

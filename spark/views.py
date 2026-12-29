@@ -14,8 +14,10 @@ from spark.pagination import SparkPagination
 from spark.serializers import (
     FrameworkAgreementAggregatedSerializer,
     FrameworkAgreementFilterOptionsSerializer,
+    FrameworkAgreementLineIfrcSerializer,
     FrameworkAgreementLineSerializer,
 )
+from spark.permissions import is_spark_ifrc_user
 
 
 class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -39,6 +41,18 @@ class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewS
 
     def get_queryset(self):
         return FrameworkAgreementLine.objects.live(timezone.localdate())
+
+    def get_serializer_class(self):
+        if is_spark_ifrc_user(self.request.user):
+            return FrameworkAgreementLineIfrcSerializer
+        return FrameworkAgreementLineSerializer
+
+    @extend_schema(
+        responses=FrameworkAgreementLineIfrcSerializer(many=True),
+        description="Supplier and price fields are returned to IFRC users only.",
+    )
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
 
     @extend_schema(responses=FrameworkAgreementAggregatedSerializer)
     @action(detail=False, methods=["get"], pagination_class=None)

@@ -5,12 +5,15 @@ import typing
 from decimal import Decimal
 from unittest import mock
 
+from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from api.factories.country import CountryFactory
 from api.factories.region import RegionFactory
 from api.models import CountryType, RegionName, ReversionDifferenceLog
+from deployments.factories.user import UserFactory
 from main.test_case import APITestCase
 from spark.common.rules import CountryInfo, get_countries_by_iso2, get_item_categories
 from spark.fabric.common_tables import COMMON_STAGE_TABLES
@@ -232,6 +235,16 @@ class FrameworkAgreementPullTest(TestCase):
         self.assertEqual(line.goods_service, "Services")
         self.assertEqual(line.description, "Transports")
 
+    def test_unknown_business_unit_is_logged(self):
+        tables = framework_agreement_tables(fct_agreement=[fct_agreement_row(managing_business_unit_organizational_unit="XX9")])
+        with self.assertLogs("spark.fabric.framework_agreement.pipeline", level="WARNING") as logs:
+            pull_from_fabric(DictFabricHelper(tables))
+
+        line = FrameworkAgreementLine.objects.get()
+        self.assertEqual(line.coverage, "Local")
+        self.assertIsNone(line.country)
+        self.assertIn("Local agreements with no GO country or region for business units: XX9", logs.output[0])
+
     def test_invalid_rows_are_skipped(self):
         tables = framework_agreement_tables(
             dim_agreement_line=[
@@ -421,6 +434,36 @@ class FrameworkAgreementPullTest(TestCase):
         self.assertEqual(DimAgreementLineStage.objects.count(), 2)
 
 
+class FrameworkAgreementAdminTest(TestCase):
+    def test_supplier_and_price_for_ifrc_staff_only(self):
+        line = FrameworkAgreementLine.objects.create(
+            agreement_id="PA-1",
+            agreement_line_id="PA-1-1",
+            owner="IFRC",
+            supplier="ACME Supplies",
+            unit_price=Decimal("1.5"),
+            synced_at=timezone.now(),
+        )
+        view_permission = Permission.objects.get(codename="view_frameworkagreementline")
+        ns_staff = UserFactory.create(username="ns-staff@example.org", email="ns-staff@example.org", is_staff=True)
+        ns_staff.user_permissions.add(view_permission)
+        ifrc_staff = UserFactory.create(username="staff@ifrc.org", email="staff@ifrc.org", is_staff=True)
+        ifrc_staff.user_permissions.add(view_permission)
+        change_url = reverse("admin:spark_frameworkagreementline_change", args=[line.pk])
+        changelist_url = reverse("admin:spark_frameworkagreementline_changelist")
+
+        for user, sees_fields in ((ns_staff, False), (ifrc_staff, True)):
+            with self.subTest(email=user.email):
+                self.client.force_login(user)
+                response = self.client.get(change_url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual("ACME Supplies" in response.content.decode(), sees_fields)
+                # Admin search must not find rows by supplier either
+                response = self.client.get(changelist_url, {"q": "ACME"})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context["cl"].result_count, 1 if sees_fields else 0)
+
+
 class CsvFabricHelperTest(TestCase):
     def test_read_table(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -531,6 +574,39 @@ class FrameworkAgreementApiTest(APITestCase):
         self.assertEqual(no_end["status"], "Effective")
         self.assertEqual(no_end["workflow_status"], "Approved")
         self.assertNotIn("contact", no_end)
+
+    def test_supplier_and_price_for_ifrc_users_only(self):
+        FrameworkAgreementLine.objects.filter(agreement_id="PA-LIVE").update(
+            supplier="ACME", unit_price=Decimal("1.5"), currency="CHF", shipping_from_country="CH"
+        )
+        ifrc_only = {"supplier", "unit_price", "currency", "shipping_from_country"}
+        ifrc_admin = UserFactory.create(username="ifrc-admin@example.org", email="ifrc-admin@example.org")
+        ifrc_admin.user_permissions.add(self.ifrc_permission)
+        cases = [
+            (UserFactory.create(username="ns@redcross.org", email="ns@redcross.org"), False),
+            # Email changed after sign-up: not verified, so it does not count
+            (UserFactory.create(username="ns2@redcross.org", email="ns2@ifrc.org"), False),
+            (UserFactory.create(username="ns3@ifrc.org.example.com", email="ns3@ifrc.org.example.com"), False),
+            (UserFactory.create(username="Staff@IFRC.org", email="Staff@IFRC.org"), True),
+            (UserFactory.create(username="admin@example.org", email="admin@example.org", is_superuser=True), True),
+            (ifrc_admin, True),
+        ]
+        for user, sees_fields in cases:
+            with self.subTest(email=user.email):
+                self.authenticate(user)
+                response = self.client.get(self.URL)
+                self.assert_200(response)
+                row = next(row for row in response.json()["results"] if row["agreement_id"] == "PA-LIVE")
+                if sees_fields:
+                    self.assertEqual(row["supplier"], "ACME")
+                    self.assertEqual(row["currency"], "CHF")
+                else:
+                    self.assertFalse(ifrc_only & row.keys())
+                # CSV export uses the same serializer
+                response = self.client.get(self.URL, {"format": "csv"})
+                self.assert_200(response)
+                header = set(response.content.decode().splitlines()[0].split(","))
+                self.assertEqual(bool(ifrc_only & header), sees_fields)
 
     def test_list_filters(self):
         self.authenticate()

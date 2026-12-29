@@ -10,7 +10,8 @@ from spark.models import FrameworkAgreementLine
 
 
 class FrameworkAgreementLineSerializer(serializers.ModelSerializer):
-    # TODO(susilnem): Add supplier, unit price, currency and shipping from once the client decides who may see them
+    """Fields every SPARK user sees."""
+
     expiration_period = serializers.SerializerMethodField()
 
     class Meta:
@@ -41,6 +42,13 @@ class FrameworkAgreementLineSerializer(serializers.ModelSerializer):
     @extend_schema_field(serializers.ChoiceField(choices=ExpirationPeriod.choices))
     def get_expiration_period(self, obj: FrameworkAgreementLine) -> str:
         return get_expiration_period(obj.end_date, timezone.localdate())
+
+
+class FrameworkAgreementLineIfrcSerializer(FrameworkAgreementLineSerializer):
+    """Adds supplier and price, for IFRC users only (spark.permissions.is_spark_ifrc_user)."""
+
+    class Meta(FrameworkAgreementLineSerializer.Meta):
+        fields = FrameworkAgreementLineSerializer.Meta.fields + FrameworkAgreementLine.IFRC_ONLY_FIELDS
 
 
 class FrameworkAgreementFilterOptionsSerializer(serializers.Serializer):
