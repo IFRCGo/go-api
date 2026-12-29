@@ -53,6 +53,8 @@ class FabricPipeline(abc.ABC, typing.Generic[LiveModel]):
         """Replace the live table in one transaction: any error, or no rows, keeps the previous data."""
         logger.info("Transforming and loading %s into %s", self.name, self.live_model._meta.db_table)
         rows = iter(rows)
+        # NOTE: The rest of the rows are built while TRUNCATE locks the live table, so API reads wait.
+        # Fine for FA (seconds). For large modules (Stock), build all rows first or load a shadow table.
         # The first row runs the transform lookups before TRUNCATE locks the live table for API reads
         first_row = next(rows, None)
         if first_row is None:

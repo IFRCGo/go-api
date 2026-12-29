@@ -10,6 +10,7 @@ from spark.fabric.pull import clear_stage_tables, load_stage_tables
 
 logger = logging.getLogger(__name__)
 
+# NOTE: A new module adds its FabricPipeline subclass here (its views go in its own stage_tables).
 PIPELINES: list[type[FabricPipeline]] = [
     FrameworkAgreementPipeline,
 ]
