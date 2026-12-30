@@ -40,6 +40,14 @@ class FrameworkAgreementLineAdmin(ReadOnlyMixin, admin.ModelAdmin):
             return fields
         return [field for field in fields if field not in FrameworkAgreementLine.IFRC_ONLY_FIELDS]
 
+    def lookup_allowed(self, lookup, value, request=None):
+        # URL filters (?supplier__istartswith=A) could reveal the hidden values
+        if lookup.split("__")[0] in FrameworkAgreementLine.IFRC_ONLY_FIELDS and not is_spark_ifrc_user(
+            getattr(request, "user", None)
+        ):
+            return False
+        return super().lookup_allowed(lookup, value, request)
+
     def get_search_fields(self, request):
         search_fields = super().get_search_fields(request)
         if is_spark_ifrc_user(request.user):

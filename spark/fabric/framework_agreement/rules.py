@@ -79,7 +79,8 @@ PRODUCT_TYPE_GOODS_SERVICE = {
 def get_goods_service(item_code: str | None, product_type: str | None, classification: str | None) -> str | None:
     """Item lines: from the product type. Other lines: from the PA Type (classification)."""
     if item_code:
-        return PRODUCT_TYPE_GOODS_SERVICE.get(product_type, product_type)
+        # Unknown product types give None: the filter only accepts Goods or Services
+        return PRODUCT_TYPE_GOODS_SERVICE.get(product_type) if product_type else None
     classification = classification or ""
     if "Item" in classification:
         return FrameworkAgreementLine.GoodsService.GOODS

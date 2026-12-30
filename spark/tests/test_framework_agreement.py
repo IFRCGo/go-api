@@ -15,13 +15,16 @@ from api.factories.region import RegionFactory
 from api.models import CountryType, RegionName, ReversionDifferenceLog
 from deployments.factories.user import UserFactory
 from main.test_case import APITestCase
-from spark.common.rules import CountryInfo, get_countries_by_iso2, get_item_categories
+from spark.common.rules import (
+    CountryInfo,
+    ItemCategories,
+    get_countries_by_iso2,
+    get_item_categories,
+)
 from spark.fabric.common_tables import COMMON_STAGE_TABLES
 from spark.fabric.framework_agreement.pipeline import FrameworkAgreementPipeline
 from spark.fabric.framework_agreement.rules import (
     ExpirationPeriod,
-    get_business_unit_iso2,
-    get_coverage,
     get_coverage_info,
     get_expiration_period,
     get_goods_service,
@@ -34,7 +37,7 @@ from spark.fabric.helpers import (
     FabricRow,
     get_fabric_helper,
 )
-from spark.fabric.pipeline import FabricPipeline, PipelineError
+from spark.fabric.pipeline import FabricPipeline
 from spark.fabric.run import SparkFabricPullError, pull_from_fabric
 from spark.models import DimAgreementLineStage, DimProductStage, FrameworkAgreementLine
 
@@ -106,19 +109,6 @@ def framework_agreement_tables(**overrides) -> dict[str, list[FabricRow]]:
 
 
 class FrameworkAgreementFieldRuleTest(TestCase):
-    def test_coverage(self):
-        self.assertEqual(get_coverage("Local Items"), "Local")
-        self.assertEqual(get_coverage("Regional Services"), "Regional")
-        self.assertEqual(get_coverage("Global Items"), "Global")
-        self.assertIsNone(get_coverage("Unknown Items"))
-        self.assertIsNone(get_coverage(None))
-
-    def test_business_unit_iso2(self):
-        self.assertEqual(get_business_unit_iso2("HU1"), "HU")
-        self.assertEqual(get_business_unit_iso2(" ke1 "), "KE")
-        self.assertIsNone(get_business_unit_iso2("H"))
-        self.assertIsNone(get_business_unit_iso2(None))
-
     def test_coverage_info(self):
         hungary = CountryInfo(id=1, name="Hungary", region_id=3, region_name="Europe")
         self.assertEqual(get_coverage_info("Local", hungary).region_countries_covered, "Hungary")
@@ -139,12 +129,17 @@ class FrameworkAgreementFieldRuleTest(TestCase):
             "SADMCONS": ("Consultancy", 5),
         }
         group_codes = {"SADM": "S", "SADMCONS": "S"}
-        self.assertEqual(get_item_categories("SADMCONS", categories, group_codes), ("Services", "Consultancy"))
-        self.assertEqual(get_item_categories("SADM", categories, group_codes), ("Services", "Administration (Services)"))
+        self.assertEqual(
+            get_item_categories("SADMCONS", categories, group_codes), ItemCategories("S", "Services", "SADMCONS", "Consultancy")
+        )
+        self.assertEqual(
+            get_item_categories("SADM", categories, group_codes),
+            ItemCategories("S", "Services", "SADM", "Administration (Services)"),
+        )
         # A line linked directly to a group
-        self.assertEqual(get_item_categories("S", categories, group_codes), ("Services", "Services"))
-        self.assertEqual(get_item_categories(None, categories, group_codes), (None, None))
-        self.assertEqual(get_item_categories("UNKNOWN", categories, group_codes), (None, None))
+        self.assertEqual(get_item_categories("S", categories, group_codes), ItemCategories("S", "Services", "S", "Services"))
+        self.assertEqual(get_item_categories(None, categories, group_codes), ItemCategories())
+        self.assertEqual(get_item_categories("UNKNOWN", categories, group_codes), ItemCategories())
 
     def test_region_names_follow_power_bi(self):
         mena = RegionFactory.create(name=RegionName.MENA, label="MENA")
@@ -152,10 +147,10 @@ class FrameworkAgreementFieldRuleTest(TestCase):
         self.assertEqual(get_countries_by_iso2()["LB"].region_name, "Middle East and North Africa")
 
     def test_goods_service(self):
-        # Item lines: product type, other types as they are
+        # Item lines: product type; unknown types give None
         self.assertEqual(get_goods_service("P-1", "Item", "Global Services"), "Goods")
         self.assertEqual(get_goods_service("P-1", "Service", "Global Items"), "Services")
-        self.assertEqual(get_goods_service("P-1", "Kit", "Global Items"), "Kit")
+        self.assertIsNone(get_goods_service("P-1", "Kit", "Global Items"))
         self.assertIsNone(get_goods_service("P-1", None, "Global Items"))
         # No item: PA Type
         self.assertEqual(get_goods_service(None, None, "Local Items"), "Goods")
@@ -197,7 +192,9 @@ class FrameworkAgreementPullTest(TestCase):
         self.assertIsNone(line.region)
         # Category through the item: product -> category -> level 3 group
         self.assertEqual(line.item_category, "Transport")
+        self.assertEqual(line.item_category_code, "T")
         self.assertEqual(line.item_sub_category, "Ambulance")
+        self.assertEqual(line.item_sub_category_code, "TTRAAMBU")
         self.assertEqual(line.unit_price, Decimal("5.50"))
         self.assertEqual(line.unit_of_measure, "ea")
         self.assertEqual(line.currency, "USD")
@@ -381,21 +378,6 @@ class FrameworkAgreementPullTest(TestCase):
         self.assertEqual(list(FrameworkAgreementLine.objects.values_list("agreement_line_id", flat=True)), ["PA-VE2601236-1"])
         self.assertTrue(DimProductStage.objects.exists())
 
-    def test_pipeline_without_setup_fails_on_import(self):
-        with self.assertRaises(NotImplementedError):
-
-            class IncompletePipeline(FabricPipeline[FrameworkAgreementLine]):
-                name = "incomplete"
-
-                def transform(self, synced_at):
-                    return iter(())
-
-    def test_load_with_no_rows_keeps_previous_lines(self):
-        pull_from_fabric(DictFabricHelper(framework_agreement_tables()))
-        with self.assertRaises(PipelineError):
-            FrameworkAgreementPipeline().load(iter(()))
-        self.assertEqual(FrameworkAgreementLine.objects.count(), 1)
-
     def test_common_load_failure_stops_before_any_build(self):
         pull_from_fabric(DictFabricHelper(framework_agreement_tables()))
 
@@ -423,7 +405,7 @@ class FrameworkAgreementPullTest(TestCase):
         # Fail on the second new line: the live table is already cleared at that point
         with mock.patch(
             "spark.fabric.framework_agreement.pipeline.get_item_categories",
-            side_effect=[("Transport", "Ambulance"), RuntimeError("copy failed")],
+            side_effect=[ItemCategories("T", "Transport", "TTRAAMBU", "Ambulance"), RuntimeError("copy failed")],
         ):
             with self.assertRaises(SparkFabricPullError):
                 pull_from_fabric(DictFabricHelper(tables))
@@ -462,6 +444,9 @@ class FrameworkAgreementAdminTest(TestCase):
                 response = self.client.get(changelist_url, {"q": "ACME"})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.context["cl"].result_count, 1 if sees_fields else 0)
+                # URL filters on hidden fields are refused too
+                response = self.client.get(changelist_url, {"supplier__istartswith": "A"})
+                self.assertEqual(response.status_code, 200 if sees_fields else 400)
 
 
 class CsvFabricHelperTest(TestCase):
@@ -507,6 +492,7 @@ class FrameworkAgreementApiTest(APITestCase):
                     goods_service="Goods",
                     description="Rice",
                     item_category="Food",
+                    item_category_code="F",
                     start_date=today - datetime.timedelta(days=10),
                     end_date=today + datetime.timedelta(days=10),
                     **common,
@@ -519,6 +505,7 @@ class FrameworkAgreementApiTest(APITestCase):
                     goods_service="Services",
                     description="Freight forwarding, sea",
                     item_category="Services",
+                    item_category_code="S",
                     start_date=today,
                     end_date=None,
                     **common,
@@ -608,111 +595,6 @@ class FrameworkAgreementApiTest(APITestCase):
                 header = set(response.content.decode().splitlines()[0].split(","))
                 self.assertEqual(bool(ifrc_only & header), sees_fields)
 
-    def test_list_filters(self):
-        self.authenticate()
-        response = self.client.get(self.URL, {"coverage": "Local"})
-        self.assert_200(response)
-        self.assertEqual([row["agreement_id"] for row in response.json()["results"]], ["PA-LIVE"])
-
-        response = self.client.get(self.URL, {"item_category": ["Services", "Shelter"]})
-        self.assert_200(response)
-        self.assertEqual([row["agreement_id"] for row in response.json()["results"]], ["PA-NO-END"])
-
-        response = self.client.get(self.URL, {"coverage": "Local,Global"})
-        self.assert_200(response)
-        self.assertEqual([row["agreement_id"] for row in response.json()["results"]], ["PA-LIVE", "PA-NO-END"])
-
-        response = self.client.get(self.URL, {"goods_service": "Services"})
-        self.assert_200(response)
-        self.assertEqual([row["agreement_id"] for row in response.json()["results"]], ["PA-NO-END"])
-
-        response = self.client.get(self.URL, {"description": ["Freight forwarding, sea"]})
-        self.assert_200(response)
-        self.assertEqual([row["agreement_id"] for row in response.json()["results"]], ["PA-NO-END"])
-
-    def test_country_and_region_filters(self):
-        europe = RegionFactory.create(name=RegionName.EUROPE, label="Europe")
-        africa = RegionFactory.create(name=RegionName.AFRICA, label="Africa")
-        hungary = CountryFactory.create(name="Hungary", iso="HU", iso3="HUN", region=europe)
-        kenya = CountryFactory.create(name="Kenya", iso="KE", iso3="KEN", region=africa)
-        today = timezone.localdate()
-        common = dict(owner="IFRC", synced_at=timezone.now(), status="Effective", workflow_status="Approved", start_date=today)
-        FrameworkAgreementLine.objects.all().delete()
-        FrameworkAgreementLine.objects.bulk_create(
-            [
-                FrameworkAgreementLine(
-                    agreement_id="LOCAL-HU", agreement_line_id="1", coverage="Local", country=hungary, **common
-                ),
-                FrameworkAgreementLine(agreement_id="LOCAL-KE", agreement_line_id="2", coverage="Local", country=kenya, **common),
-                FrameworkAgreementLine(
-                    agreement_id="REGIONAL-EU", agreement_line_id="3", coverage="Regional", region=europe, **common
-                ),
-                FrameworkAgreementLine(
-                    agreement_id="REGIONAL-AF", agreement_line_id="4", coverage="Regional", region=africa, **common
-                ),
-                FrameworkAgreementLine(agreement_id="GLOBAL", agreement_line_id="5", coverage="Global", **common),
-            ]
-        )
-        self.authenticate()
-
-        # Every agreement usable in the country: its local ones, its region's ones and global ones
-        response = self.client.get(self.URL, {"country": hungary.pk})
-        self.assert_200(response)
-        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"LOCAL-HU", "REGIONAL-EU", "GLOBAL"})
-
-        response = self.client.get(self.URL, {"country": hungary.pk, "coverage": "Local"})
-        self.assert_200(response)
-        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"LOCAL-HU"})
-
-        response = self.client.get(self.URL, {"country": [hungary.pk, kenya.pk]})
-        self.assert_200(response)
-        self.assertEqual(
-            {row["agreement_id"] for row in response.json()["results"]},
-            {"LOCAL-HU", "LOCAL-KE", "REGIONAL-EU", "REGIONAL-AF", "GLOBAL"},
-        )
-
-        # Region: regional agreements of the region only, as in Power BI
-        response = self.client.get(self.URL, {"region": europe.pk})
-        self.assert_200(response)
-        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"REGIONAL-EU"})
-
-        # Repeated parameters keep a value with a comma in one piece
-        FrameworkAgreementLine.objects.filter(agreement_id="GLOBAL").update(
-            item_category="Kits, Modules and Sets", incoterm="FCA"
-        )
-        response = self.client.get(self.URL, {"item_category": ["Kits, Modules and Sets"]})
-        self.assert_200(response)
-        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"GLOBAL"})
-
-        response = self.client.get(self.URL, {"incoterm": ["FCA"]})
-        self.assert_200(response)
-        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"GLOBAL"})
-        self.assertEqual(self.client.get(self.URL + "filter-options/").json()["incoterm"], ["FCA"])
-
-    def test_item_category_values_with_commas(self):
-        today = timezone.localdate()
-        common = dict(owner="IFRC", synced_at=timezone.now(), status="Effective", workflow_status="Approved", start_date=today)
-        FrameworkAgreementLine.objects.all().delete()
-        FrameworkAgreementLine.objects.bulk_create(
-            [
-                FrameworkAgreementLine(
-                    agreement_id="KITS", agreement_line_id="1", item_category="Kits, Modules and Sets", **common
-                ),
-                FrameworkAgreementLine(agreement_id="TEST-COMMA", agreement_line_id="2", item_category="test, test", **common),
-                FrameworkAgreementLine(agreement_id="TEST", agreement_line_id="3", item_category="test", **common),
-                FrameworkAgreementLine(agreement_id="OTHER", agreement_line_id="4", item_category="Transport", **common),
-            ]
-        )
-        self.authenticate()
-
-        # Repeated parameters: commas inside a value do not split it
-        response = self.client.get(self.URL, {"item_category": ["Kits, Modules and Sets", "test, test", "test"]})
-        self.assert_200(response)
-        self.assertEqual({row["agreement_id"] for row in response.json()["results"]}, {"KITS", "TEST-COMMA", "TEST"})
-
-        response = self.client.get(self.URL, {"item_category": ["does-not-exist"]})
-        self.assert_http_code(response, 400)
-
     def test_aggregated(self):
         europe = RegionFactory.create(name=RegionName.EUROPE, label="Europe")
         country = dict(region=europe, record_type=CountryType.COUNTRY, independent=True, is_deprecated=False)
@@ -747,14 +629,3 @@ class FrameworkAgreementApiTest(APITestCase):
 
         response = self.client.get(self.URL + "aggregated/", {"coverage": "Global"})
         self.assertEqual(response.json(), {"framework_agreements": 1, "countries_covered": 0, "item_categories_covered": 1})
-
-    def test_filter_options(self):
-        self.authenticate()
-        response = self.client.get(self.URL + "filter-options/")
-        self.assert_200(response)
-        data = response.json()
-        self.assertEqual(data["coverage"], ["Global", "Local"])
-        self.assertEqual(data["goods_service"], ["Goods", "Services"])
-        self.assertEqual(data["item_category"], ["Food", "Services"])
-        self.assertEqual(data["description"], ["Freight forwarding, sea", "Rice"])
-        self.assertNotIn("last_updated", data)

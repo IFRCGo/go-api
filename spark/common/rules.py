@@ -1,4 +1,5 @@
 import dataclasses
+from collections.abc import Mapping
 
 from api.models import Country, RegionName
 
@@ -6,18 +7,33 @@ from api.models import Country, RegionName
 GROUP_CATEGORY_LEVEL = 3
 
 
+@dataclasses.dataclass(frozen=True)
+class ItemCategories:
+    """Codes are used to filter (they never contain commas), names to display."""
+
+    category_code: str | None = None
+    category: str | None = None
+    sub_category_code: str | None = None
+    sub_category: str | None = None
+
+
 def get_item_categories(
     category_code: str | None,
-    categories: dict[str, tuple[str | None, int | None]],
-    group_codes: dict[str, str | None],
-) -> tuple[str | None, str | None]:
+    categories: Mapping[str, tuple[str | None, int | None]],
+    group_codes: Mapping[str, str | None],
+) -> ItemCategories:
     """Item category (the level 3 group) and sub category (the category itself) of a line."""
-    if not category_code:
-        return None, None
-    name, level = categories.get(category_code, (None, None))
+    if not category_code or category_code not in categories:
+        return ItemCategories()
+    name, level = categories[category_code]
     group_code = category_code if level == GROUP_CATEGORY_LEVEL else group_codes.get(category_code)
     group_name = categories.get(group_code, (None, None))[0] if group_code else None
-    return group_name, name
+    return ItemCategories(
+        category_code=group_code if group_name else None,
+        category=group_name,
+        sub_category_code=category_code,
+        sub_category=name,
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -38,6 +54,6 @@ def get_countries_by_iso2() -> dict[str, CountryInfo]:
         region_name = None
         if row["region__name"] is not None:
             region = RegionName(row["region__name"])
-            region_name = REGION_LABELS.get(region, region.label)
+            region_name = str(REGION_LABELS.get(region, region.label))
         countries[row["iso"].upper()] = CountryInfo(row["id"], row["name"], row["region_id"], region_name)
     return countries

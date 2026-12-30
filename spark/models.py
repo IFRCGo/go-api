@@ -82,16 +82,6 @@ class DimVendorPhysicalAddressStage(models.Model):
         return self.vendor_code
 
 
-class FrameworkAgreementLineQuerySet(models.QuerySet):
-    def live(self, today: datetime.date):
-        """Client rule: only live agreements are shown."""
-        return self.filter(
-            workflow_status=FrameworkAgreementLine.LIVE_WORKFLOW_STATUS,
-            status=FrameworkAgreementLine.LIVE_STATUS,
-            start_date__lte=today,
-        ).filter(models.Q(end_date__isnull=True) | models.Q(end_date__gte=today))
-
-
 class FrameworkAgreementLine(models.Model):
     """One row per framework agreement line, built from the Fabric stage tables."""
 
@@ -132,7 +122,9 @@ class FrameworkAgreementLine(models.Model):
     product_type = models.TextField(verbose_name=_("product type"), null=True, blank=True)
     description = models.TextField(verbose_name=_("description"), null=True, blank=True)
     item_category = models.TextField(verbose_name=_("item category"), null=True, blank=True)
+    item_category_code = models.TextField(verbose_name=_("item category code"), null=True, blank=True)
     item_sub_category = models.TextField(verbose_name=_("item sub category"), null=True, blank=True)
+    item_sub_category_code = models.TextField(verbose_name=_("item sub category code"), null=True, blank=True)
     unit_price = models.DecimalField(verbose_name=_("unit price"), max_digits=38, decimal_places=18, null=True, blank=True)
     unit_of_measure = models.TextField(verbose_name=_("unit of measure"), null=True, blank=True)
     currency = models.TextField(verbose_name=_("currency"), null=True, blank=True)
@@ -143,8 +135,6 @@ class FrameworkAgreementLine(models.Model):
     # TODO(susilnem): Time of the successful pull, shown as "last updated"
     synced_at = models.DateTimeField(verbose_name=_("synced at"))
 
-    objects = FrameworkAgreementLineQuerySet.as_manager()
-
     class Meta:
         verbose_name = _("framework agreement line")
         verbose_name_plural = _("framework agreement lines")
@@ -152,3 +142,12 @@ class FrameworkAgreementLine(models.Model):
 
     def __str__(self):
         return f"{self.agreement_id} - {self.agreement_line_id}"
+
+    @classmethod
+    def live(cls, today: datetime.date) -> models.QuerySet["FrameworkAgreementLine"]:
+        """Client rule: only live agreements are shown."""
+        return cls.objects.filter(
+            workflow_status=cls.LIVE_WORKFLOW_STATUS,
+            status=cls.LIVE_STATUS,
+            start_date__lte=today,
+        ).filter(models.Q(end_date__isnull=True) | models.Q(end_date__gte=today))

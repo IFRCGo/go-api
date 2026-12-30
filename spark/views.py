@@ -4,6 +4,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
 from api.models import Country, CountryType
@@ -11,13 +12,13 @@ from main.permissions import DenyGuestUserPermission
 from spark.filter_set import FrameworkAgreementLineFilterSet
 from spark.models import FrameworkAgreementLine
 from spark.pagination import SparkPagination
+from spark.permissions import is_spark_ifrc_user
 from spark.serializers import (
     FrameworkAgreementAggregatedSerializer,
     FrameworkAgreementFilterOptionsSerializer,
     FrameworkAgreementLineIfrcSerializer,
     FrameworkAgreementLineSerializer,
 )
-from spark.permissions import is_spark_ifrc_user
 
 
 class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -40,7 +41,7 @@ class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewS
     )
 
     def get_queryset(self):
-        return FrameworkAgreementLine.objects.live(timezone.localdate())
+        return FrameworkAgreementLine.live(timezone.localdate())
 
     def get_serializer_class(self):
         if is_spark_ifrc_user(self.request.user):
@@ -54,8 +55,9 @@ class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewS
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
 
-    @extend_schema(responses=FrameworkAgreementAggregatedSerializer)
-    @action(detail=False, methods=["get"], pagination_class=None)
+    # filters=True: same filters as the list
+    @extend_schema(responses=FrameworkAgreementAggregatedSerializer, filters=True)
+    @action(detail=False, methods=["get"], pagination_class=None, renderer_classes=[JSONRenderer])
     def aggregated(self, request):
         """Key figures for the live agreements matching the list filters."""
         queryset = self.filter_queryset(self.get_queryset())
@@ -76,7 +78,13 @@ class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewS
         return Response(FrameworkAgreementAggregatedSerializer(data).data)
 
     @extend_schema(responses=FrameworkAgreementFilterOptionsSerializer, filters=False)
-    @action(detail=False, methods=["get"], url_path="filter-options", pagination_class=None)
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="filter-options",
+        pagination_class=None,
+        renderer_classes=[JSONRenderer],
+    )
     def filter_options(self, request):
         queryset = self.get_queryset()
 
@@ -89,13 +97,22 @@ class FrameworkAgreementLineViewSet(mixins.ListModelMixin, viewsets.GenericViewS
                 .distinct()
             )
 
+        def code_name_pairs(code_field, name_field):
+            """Filter by code, show the name, sorted by name."""
+            rows = (
+                queryset.exclude(**{f"{code_field}__isnull": True})
+                .exclude(**{code_field: ""})
+                .order_by(name_field, code_field)
+                .values_list(code_field, name_field)
+                .distinct()
+            )
+            return [{"code": code, "name": name or code} for code, name in rows]
+
         data = {
             "coverage": distinct_values("coverage"),
-            "region_countries_covered": distinct_values("region_countries_covered"),
             "goods_service": distinct_values("goods_service"),
-            "item_category": distinct_values("item_category"),
-            "item_sub_category": distinct_values("item_sub_category"),
-            "description": distinct_values("description"),
+            "item_category": code_name_pairs("item_category_code", "item_category"),
+            "item_sub_category": code_name_pairs("item_sub_category_code", "item_sub_category"),
             "incoterm": distinct_values("incoterm"),
         }
         return Response(FrameworkAgreementFilterOptionsSerializer(data).data)

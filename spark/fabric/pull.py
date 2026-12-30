@@ -1,5 +1,6 @@
 import datetime
 import logging
+import typing
 
 import sentry_sdk
 from django.core.exceptions import ValidationError
@@ -78,7 +79,10 @@ def load_stage_tables(helper: BaseFabricHelper, tables: list[FabricTable]):
         read_count = 0
         skipped_count = 0
         error_count = 0
-        fields = {column: table.model._meta.get_field(field_name) for column, field_name in table.columns.items()}
+        fields = {
+            column: typing.cast(models.Field, table.model._meta.get_field(field_name))
+            for column, field_name in table.columns.items()
+        }
         required_fields = table.required_fields
         bulk_manager = BulkCreateManager(chunk_size=1000)
         for row_number, row in enumerate(helper.read_table(table.name, list(table.columns.keys())), start=1):

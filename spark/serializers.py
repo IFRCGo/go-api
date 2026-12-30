@@ -29,7 +29,9 @@ class FrameworkAgreementLineSerializer(serializers.ModelSerializer):
             "item_name",
             "description",
             "item_category",
+            "item_category_code",
             "item_sub_category",
+            "item_sub_category_code",
             "unit_of_measure",
             "incoterm",
             "start_date",
@@ -51,13 +53,18 @@ class FrameworkAgreementLineIfrcSerializer(FrameworkAgreementLineSerializer):
         fields = FrameworkAgreementLineSerializer.Meta.fields + FrameworkAgreementLine.IFRC_ONLY_FIELDS
 
 
+class CodeNameSerializer(serializers.Serializer):
+    """Filter option: send the code, show the name."""
+
+    code = serializers.CharField()
+    name = serializers.CharField()
+
+
 class FrameworkAgreementFilterOptionsSerializer(serializers.Serializer):
     coverage = serializers.ListField(child=serializers.CharField())
-    region_countries_covered = serializers.ListField(child=serializers.CharField())
     goods_service = serializers.ListField(child=serializers.CharField())
-    item_category = serializers.ListField(child=serializers.CharField())
-    item_sub_category = serializers.ListField(child=serializers.CharField())
-    description = serializers.ListField(child=serializers.CharField())
+    item_category = CodeNameSerializer(many=True)
+    item_sub_category = CodeNameSerializer(many=True)
     incoterm = serializers.ListField(child=serializers.CharField())
 
 
