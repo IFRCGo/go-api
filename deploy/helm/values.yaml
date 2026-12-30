@@ -274,6 +274,11 @@ app:
         enabled: true
         schedule: "0 0 * * *"
         command: ["./manage.py", "eap_submission_reminder"]
+      pull_spark_data_from_fabric:
+        # NOTE: Off until Fabric access is granted (UAT for alpha, PROD for staging/production)
+        enabled: false
+        schedule: "30 3 * * *"
+        command: ["./manage.py", "pull_spark_data_from_fabric"]
 
   # NOTE: Check main/settings.py for all available options.
   env:

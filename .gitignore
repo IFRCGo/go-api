@@ -54,3 +54,6 @@ celerybeat-schedule
 
 # Scratch directory shared between the CI runner and the container
 ci-share/
+
+# SPARK dummy data (local development only)
+dummy-data/

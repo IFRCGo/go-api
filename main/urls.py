@@ -72,6 +72,7 @@ from per.views import LearningTypes
 from registrations import drf_views as registration_views
 from registrations.drf_views import RegistrationView
 from registrations.views import UserExternalTokenViewset, ValidateUser, VerifyEmail
+from spark import views as spark_views
 
 # from graphene_django.views import GraphQLView  # will be needed later
 
@@ -210,6 +211,13 @@ router.register(
 router.register(r"bulk-upload-local-unit", local_units_views.LocalUnitBulkUploadViewSet, basename="bulk_upload_local_unit")
 # Databank
 router.register(r"country-income", data_bank_views.FDRSIncomeViewSet, basename="country_income")
+
+# SPARK
+router.register(
+    r"spark/framework-agreement",
+    spark_views.FrameworkAgreementLineViewSet,
+    basename="spark_framework_agreement",
+)
 
 # EAP(Early Action Protocol)
 router.register(r"active-eap", eap_views.ActiveEAPViewSet, basename="active_eap")

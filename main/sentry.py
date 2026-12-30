@@ -225,6 +225,7 @@ class SentryMonitor(enum.Enum):
     EAP_SUBMISSION_REMINDER = CronJobSentryConfig("eap_submission_reminder", "0 0 * * *")
     ALERT_NOTIFICATION = CronJobSentryConfig("alert_notification", "0 */2 * * *")
     DREF_FINAL_REPORT_ALERT = CronJobSentryConfig("dref_final_report_alert", "0 13 * * *")
+    PULL_SPARK_DATA_FROM_FABRIC = CronJobSentryConfig("pull_spark_data_from_fabric", "30 3 * * *")
 
     @staticmethod
     def load_cron_data() -> typing.List[typing.Tuple[str, str]]:

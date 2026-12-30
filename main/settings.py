@@ -150,6 +150,8 @@ env = environ.Env(
     NS_DOCUMENT_API_KEY=(str, None),
     NS_INITIATIVES_API_KEY=(str, None),
     NS_INITIATIVES_API_TOKEN=(str, None),
+    # SPARK: Fabric (logistics_gold) dummy CSV directory
+    FABRIC_CSV_DIR=(str, None),
     # OpenAi Azure
     AZURE_OPENAI_ENDPOINT=(str, None),
     AZURE_OPENAI_API_KEY=(str, None),
@@ -264,6 +266,7 @@ GO_APPS = [
     "country_plan",
     "local_units",
     "alert_system",
+    "spark",
 ]
 
 INSTALLED_APPS = [
@@ -877,6 +880,9 @@ ACAPS_API_TOKEN = env("ACAPS_API_TOKEN")
 NS_DOCUMENT_API_KEY = env("NS_DOCUMENT_API_KEY")
 NS_INITIATIVES_API_KEY = env("NS_INITIATIVES_API_KEY")
 NS_INITIATIVES_API_TOKEN = env("NS_INITIATIVES_API_TOKEN")
+
+# SPARK
+FABRIC_CSV_DIR = env("FABRIC_CSV_DIR") or os.path.join(BASE_DIR, "dummy-data", "fabric")
 
 DREF_OP_UPDATE_FINAL_REPORT_UPDATE_ERROR_MESSAGE = "OBSOLETE_PAYLOAD"
 

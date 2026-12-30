@@ -22,6 +22,7 @@ class RedisLockKey(models.TextChoices):
     MODEL_TRANSLATION = _BASE + "-{model_name}-translation-{id}"
     DREF_SUMMARY = _BASE + "-dref-summary-{0}"
     CLEAR_EXPIRED_DJANGO_SESSIONS = _BASE + "-clear-expired-django-sessions"
+    SPARK_FABRIC_PULL = _BASE + "-spark-fabric-pull-{0}"
 
 
 @contextmanager
